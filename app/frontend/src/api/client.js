@@ -57,7 +57,11 @@ export async function downloadFile(url, params = {}, fallbackName = "export.xlsx
   if (utf8Match && utf8Match[1]) {
     filename = decodeURIComponent(utf8Match[1]);
   }
-  const blobUrl = URL.createObjectURL(res.data);
+  saveBlob(res.data, filename);
+}
+
+export function saveBlob(blob, filename) {
+  const blobUrl = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = blobUrl;
   a.download = filename;

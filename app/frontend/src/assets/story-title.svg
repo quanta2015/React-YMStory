@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 145" fill="none" stroke-linejoin="round" stroke-linecap="round">
+  <title>云美故事</title>
+  <defs>
+    <linearGradient id="milk" x2="0" y2="1">
+      <stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#ddf7ff"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff690"/><stop offset=".55" stop-color="#ffdf48"/><stop offset="1" stop-color="#ffb21e"/>
+    </linearGradient>
+    <path id="yun" transform="rotate(-8 71 75)" d="M39 37Q70 34 102 36 M25 67Q70 64 115 66 M63 67Q53 90 31 108Q77 108 105 102 M91 86L113 113"/>
+    <path id="mei" transform="rotate(3 191 70)" d="M168 22L176 33 M209 21L202 33 M154 38Q190 36 226 38 M190 42V65 M160 55H220 M147 72H233 M151 90H229 M190 75Q190 105 149 114 M193 91Q204 107 232 113"/>
+    <path id="gu" transform="rotate(-4 306 70)" d="M261 52H301 M282 28L281 72 M265 111V77H298V110 M267 107H298 M327 26Q321 49 309 62 M324 46H350 M344 51Q343 91 311 113 M319 66Q325 92 352 111"/>
+    <path id="shi" transform="rotate(6 422 71)" d="M377 29H466 M422 16V109Q422 120 405 116 M390 44H454V57H390Z M386 72H457V100 M377 86H467 M386 100H454"/>
+    <g id="white"><use href="#yun" stroke-width="21"/><use href="#mei" stroke-width="12.8"/></g>
+    <g id="yellow"><use href="#gu" stroke-width="14.6"/><use href="#shi" stroke-width="9.8"/></g>
+
+    <g id="outer"><use href="#yun" stroke-width="36"/><use href="#mei" stroke-width="28"/><use href="#gu" stroke-width="30"/><use href="#shi" stroke-width="25"/></g>
+  </defs>
+  <use href="#outer" stroke="#0665b9" y="8"/>
+  <use href="#outer" stroke="#0985dd" y="4"/>
+  <use href="#outer" stroke="#088ae1"/>
+  <use href="#white" stroke="#74caff" y="3"/>
+  <use href="#yellow" stroke="#ed8721" y="3"/>
+  <use href="#white" stroke="url(#milk)"/>
+  <use href="#yellow" stroke="url(#sun)"/>
+  <path stroke="white" stroke-width="3.5" d="M265 53L276 52 M390 24L403 25 M35 69L54 65"/>
+</svg>

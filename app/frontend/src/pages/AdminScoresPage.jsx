@@ -22,7 +22,7 @@ import {
   DeleteOutlined,
   SyncOutlined
 } from "@ant-design/icons";
-import client, { downloadFile, getErrorMessage } from "../api/client";
+import client, { saveBlob, getErrorMessage } from "../api/client";
 import AudioPreviewModal from "../components/AudioPreviewModal";
 import AdminScoresGrid from "../components/AdminScoresGrid";
 import ClassRankingModal from "../components/ClassRankingModal";
@@ -162,14 +162,20 @@ export default function AdminScoresPage() {
     loadScores(1, pageSize);
   };
 
-  const handleExport = async (wholeSchool = false) => {
+  const handleExport = async (allSchools = false) => {
     setExporting(true);
     try {
-      const params = wholeSchool ? { scope:"school", schoolId:form.getFieldValue("schoolId") } : buildFilterParams(1, 200);
-      if (wholeSchool && !params.schoolId) { message.warning("请先在学校表头选择要导出的学校"); return; }
-      delete params.page;
-      delete params.pageSize;
-      await downloadFile("/admin/scores/export", params, "故事评分成绩导出.xlsx");
+      const { exportAllSchools, exportFiltered } = await import("../utils/schoolExport");
+      if (allSchools) {
+        const file = await exportAllSchools(client);
+        saveBlob(file, `全部学校成绩及选手名单_${Date.now()}.xlsx`);
+      } else {
+        const params = buildFilterParams(1, 200);
+        delete params.page;
+        delete params.pageSize;
+        const file = await exportFiltered(client, params);
+        saveBlob(file, `故事评分成绩导出_${Date.now()}.xlsx`);
+      }
       message.success("成绩导出成功");
     } catch (err) {
       message.error(getErrorMessage(err, "导出失败"));
@@ -329,7 +335,7 @@ export default function AdminScoresPage() {
         extra={
           <Space size={8} wrap>
             <Button size="small" icon={<ReloadOutlined />} onClick={handleResetFilters}>重置筛选</Button>
-            <Button size="small" icon={<DownloadOutlined />} loading={exporting} onClick={() => handleExport(true)}>一键导出全校成绩</Button>
+            <Button size="small" icon={<DownloadOutlined />} loading={exporting} onClick={() => handleExport(true)}>一键导出全部学校成绩</Button>
             <Button
               size="small"
               icon={<SyncOutlined />}
