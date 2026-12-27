@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>云美故事 · 语音评测</title>
+<style>
+:root{--ink:#183f37;--paper:#faf8f1;--muted:#526d65;--line:#ccd6c8;--accent:#b44323}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 "PingFang SC","Microsoft YaHei",sans-serif}
+main{width:min(880px,90%);margin:0 auto 70px}
+header,.row,.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:22px 0;border-bottom:1px solid var(--line)}
+header strong{font:700 21px "Songti SC",serif;letter-spacing:3px}
+small,footer,p{color:var(--muted);font-size:14px;margin:0}
+header small:before{content:"";display:inline-block;width:8px;height:8px;background:#458564;border-radius:50%;margin-right:8px}
+h1,h2{font-family:"Songti SC","STSong",serif;margin:0;line-height:1.3}
+h1{font-size:clamp(34px,6vw,52px);margin-bottom:10px}
+.top{padding:42px 0 30px}
+.top svg{width:24%;max-width:184px}
+input,button,textarea{font:inherit;color:inherit}
+button,.drop{cursor:pointer}
+button{padding:0;background:none;border:none}
+button:disabled{opacity:.55;cursor:wait}
+button:focus-visible,.drop:focus-within,textarea:focus-visible{outline:3px solid #db813c;outline-offset:4px}
+.drop{display:grid;justify-items:center;text-align:center;padding:33px 12px;border:1.5px dashed #77a291;border-radius:16px;background:#edf2e7;gap:6px;transition:background .18s}
+.drop:hover,.over{background:#dceadc}
+.drop b{font-size:20px;max-width:100%;overflow-wrap:anywhere}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+.link{color:var(--accent);text-decoration:underline;text-underline-offset:4px;font-size:14px}
+.tools{margin:10px 0 22px;min-height:26px}
+audio{width:100%;margin:12px 0 0;height:44px}
+label{font-weight:600}
+textarea{display:block;width:100%;border:1px solid var(--line);border-radius:10px;background:#fffef9;padding:12px 16px;margin:9px 0 20px;resize:vertical}
+input[type=range]{accent-color:var(--ink);width:155px;vertical-align:middle}
+output{font-variant-numeric:tabular-nums}
+.primary{background:var(--ink);color:white;min-width:185px;padding:13px 28px;border-radius:10px;font-weight:600}
+.primary:hover{background:#25634f}
+#msg{color:var(--accent);margin:12px 0}
+#result{border-top:2px solid var(--ink);padding-top:22px;margin-top:32px}
+#total{font:600 48px Georgia,serif;color:var(--accent)}
+.scores{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin:10px 0 16px}
+.scores strong{display:block;font:600 24px/1.6 Georgia,serif}
+progress{width:100%;accent-color:var(--ink)}
+#text{margin:12px 0;background:white;padding:18px;border-radius:12px;line-height:2}
+#text button{font-size:18px;line-height:1.7;padding:0 1px}
+#text button:hover,#text .playing{background:#fee09f}
+#text .diff{color:var(--accent);text-decoration:underline}
+footer{margin-top:24px;padding-top:15px;border-top:1px solid var(--line)}
+@media(max-width:590px){.top{padding:28px 0 20px}.top svg{display:none}.action{flex-direction:column;align-items:stretch}.primary{width:100%}.scores{gap:8px}.scores small{font-size:12px}.scores strong{font-size:20px}.drop{padding:24px 10px}header small{font-size:12px}.tools{align-items:baseline}.tools p{max-width:60%}}
+</style>
+<main>
+<header><strong>云美故事</strong><small>本地评测 · 音频不上传云端</small></header>
+<div class="top">
+<div><h1>故事语音评测</h1><p>听一段中文故事，查看发音、流利度与停顿。</p></div>
+<svg viewBox="0 0 220 108" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true">
+<path d="M110 83Q65 48 12 58L20 88Q74 82 110 101Q146 82 200 88L208 58Q155 48 110 83Z" fill="#e3ebd6"/>
+<path d="M110 83V101M28 72Q63 69 90 84M192 72Q157 69 130 84"/>
+<path stroke="#c6522f" stroke-width="7" d="M50 34v6m15-16v23m15-33v27m15-14v24m15-44v57m15-43v30m15-36v25m15-15v20m15-11v6"/>
+</svg>
+</div>
+<form id="form">
+<label class="drop" id="drop">
+<svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21V4M9 11l7-7 7 7M4 20v5q0 3 3 3h18q3 0 3-3v-5"/></svg>
+<b id="name">选择录音，或拖到这里</b>
+<small id="note">MP3、WAV、M4A · 单个文件不超过 30 MB</small>
+<input id="file" type="file" accept=".mp3,.wav,.m4a">
+</label>
+<audio id="player" controls hidden></audio>
+<div class="row tools"><p id="meta"></p><button type="button" class="link" id="demo">试用示例录音</button></div>
+<div class="row"><label for="ref">故事原文</label><small>可选 · 留空按自由说评测</small></div>
+<textarea id="ref" rows="3" maxlength="30000" placeholder="粘贴中文原文，可查看漏读、增读和读音差异。"></textarea>
+<div class="row action">
+<div><label for="level">评分苛刻度　<output id="coeff">2.0</output></label>
+<input id="level" type="range" min="1" max="4" value="2" step=".1">
+<p>1.0 较宽松，4.0 最严格</p></div>
+<button class="primary" id="start">开始评测　→</button>
+</div>
+</form>
+<p role="status" id="msg"></p>
+<section id="result" hidden>
+<div class="row"><h2>评测结果</h2><div><span id="total"></span> / 100</div></div>
+<div class="scores" id="scores"></div>
+<p id="summary"></p><p id="details"></p><p id="guide"></p><div id="text"></div>
+<button class="link" id="download">保存完整 JSON</button>
+</section>
+<footer>无稿评测至少需要 30 个识别汉字和 5 秒有效语音，重复试音不计分。发音准确度根据识别置信度估算。无稿时，第三项根据字间音高和音量变化估算。录音太短或有效音高不足时回退到准确度。有稿时，第三项考虑原文完整度。评测结果供练习参考。</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), player=$('player');
+let file, report, src, active;
+function clearReport(){$('result').hidden=true;$('msg').textContent='';report=null}
+function choose(files){
+  clearReport();file=null;player.pause();player.hidden=true;player.removeAttribute('src');
+  if(src)URL.revokeObjectURL(src);
+  $('name').textContent='选择录音，或拖到这里';$('meta').textContent='';
+  if(files.length!==1||!/[.](mp3|wav|m4a)$/i.test(files[0].name)||!files[0].size||files[0].size>30000000){
+    $('msg').textContent='请选择一个有效的 MP3、WAV 或 M4A 文件，最大 30 MB。';return
+  }
+  file=files[0];$('name').textContent=file.name;
+  $('meta').textContent=(file.size/1e6).toFixed(2)+' MB · 点击上方可更换录音';
+  player.src=src=URL.createObjectURL(file);player.hidden=false
+}
+$('file').onchange=e=>{choose(e.target.files);e.target.value=''};
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};
+$('drop').ondragleave=()=>$('drop').classList.remove('over');
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');if(!$('start').disabled)choose(e.dataTransfer.files)};
+$('demo').onclick=async()=>{
+  try{const r=await fetch('/example.mp3');if(!r.ok)throw Error();if(!$('start').disabled)choose([new File([await r.blob()],'森林里的小兔子.mp3',{type:'audio/mpeg'})])}
+  catch{$('msg').textContent='无法读取示例录音。'}
+};
+$('level').oninput=()=>{$('coeff').textContent=Number($('level').value).toFixed(1);clearReport()};
+$('ref').oninput=clearReport;
+$('form').onsubmit=async e=>{
+  e.preventDefault();clearReport();
+  if(!file){$('msg').textContent='请先选择录音。';return}
+  const data=new FormData();data.append('file',file);data.append('RefText',$('ref').value);data.append('ScoreCoeff',$('level').value);
+  const controls=[...$('form').querySelectorAll('input,button,textarea')];
+  controls.forEach(el=>el.disabled=true);$('msg').textContent='正在本地评测，首次加载模型或录音较长时请稍候…';
+  try{
+    const r=await fetch('/v1/evaluate?view=story',{method:'POST',body:data});const body=await r.json();
+    if(!r.ok)throw Error(body.Response?.Error?.Message||'无法完成评测');
+    report=body;show(body);$('msg').textContent='';
+  }catch(err){$('msg').textContent=err.message}
+  finally{controls.forEach(el=>el.disabled=false)}
+};
+function show({Response:r,Work:w,Analysis:a}){
+  $('total').textContent=w.score.toFixed(2);$('scores').replaceChildren();
+  for(const [label,value,max] of [['发音准确度',w.fyjzd,50],['流利度',w.fylld,30],[a.SuggestedMethod==='modulation'?'声音起伏':'建议分',w.yydc,20]]){
+    const d=document.createElement('div');
+    d.innerHTML='<small>'+label+' · '+max+' 分</small><strong>'+value.toFixed(2)+'</strong><progress max="'+max+'" value="'+value+'"></progress>';
+    $('scores').append(d)
+  }
+  $('summary').textContent=(a.DurationMs/1000).toFixed(1)+' 秒 · '+a.Transcript.length+' 字 · 1 秒以上停顿 '+a.LongPauses.length+' 次'+(r.PronCompletion<0?'':' · 完整度 '+(100*r.PronCompletion).toFixed(1)+'%');
+  $('details').textContent=a.Clarity?'置信度最低的一成字均分 '+a.Clarity.LowestDecileMean.toFixed(2)+' · 两次停顿间仅 1 至 3 字的片段 '+a.Flow.ShortRuns+' 处'+(a.SuggestedMethod==='modulation'?'':' · 音高样本不足，第三项取准确度'):'';
+  $('guide').textContent='点击识别文字可回听。'+(r.PronCompletion<0?' 橙色下划线标记识别置信度低于 70 的字，请回听确认。':' 橙色标出差异，括号中为原文，方括号表示漏读。');
+  $('text').replaceChildren();
+  for(const word of r.Words){
+    const b=document.createElement('button');b.textContent=word.Word||'['+word.ReferenceWord+']';
+    if(word.MatchTag===3)b.textContent+='('+word.ReferenceWord+')';
+    if(word.MatchTag||(r.PronCompletion<0&&word.PronAccuracy<70))b.className='diff';
+    if(word.MemBeginTime<0)b.disabled=true;
+    else b.onclick=()=>{active?.classList.remove('playing');active=b;b.classList.add('playing');player.currentTime=word.MemBeginTime/1000;player.play().catch(()=>$('msg').textContent='浏览器无法播放此音频。')};
+    $('text').append(b)
+  }
+  $('result').hidden=false;$('result').scrollIntoView({behavior:'smooth',block:'start'})
+}
+$('download').onclick=()=>{
+  const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+  link.download='故事评测.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+</script>
+</html>

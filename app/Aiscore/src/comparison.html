@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>云美故事 · 评分前后对比</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:36px 4vw 60px;max-width:1180px;background:#faf8f2;color:#173f36;font:15px/1.6 "PingFang SC","Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}
+h1,h2{font-family:"Songti SC",serif;line-height:1.25}
+h1{font-size:clamp(28px,4vw,42px);margin:24px 0 10px}
+p{margin:5px 0;color:#54675f}
+header,.toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header{padding-bottom:12px;border-bottom:1px solid #bacbbf;letter-spacing:1px}
+a{color:#a63d1c}
+#metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:25px 0;padding:20px 3%;border-block:1px solid #b6caba;background:#eef2e8;gap:12px}
+strong{font:600 clamp(20px,2.2vw,29px)/1.5 Georgia,serif;display:block}
+em{font-style:normal;color:#a14324}
+b{color:#116553}
+small,header{font-size:13px}
+select{font:inherit;padding:5px;border:1px solid #bacbbf;color:inherit;background:transparent;border-radius:5px}
+.row{display:grid;align-items:center;grid-template-columns:32px minmax(210px,1fr) 2fr 60px 60px 70px;gap:10px;text-align:right}
+.names{text-align:left;overflow-wrap:anywhere}
+.head{margin:18px 0 5px;font-size:13px;color:#4b655b}
+details{border-top:1px solid #d1d9ce}
+summary{cursor:pointer;padding:11px 0;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:hover,details[open]{background:#edf2e9}
+summary .names:before{content:'＋ ';font-weight:bold}
+details[open] .names:before{content:'－ '}
+.scale,.line{display:flex;align-items:center;justify-content:space-between;position:relative}
+.scale{font-size:12px}
+.line{height:25px;background:linear-gradient(90deg,#ced9ce 1px,transparent 1px) 0/25% 100%;border-right:1px solid #ced9ce}
+i{position:absolute;display:block;height:3px;background:#b4c5b8}
+.line span{position:absolute;width:12px;height:12px;border-radius:100%;transform:translateX(-50%);background:#116553}
+.line .old{background:#fffaf2;border:2px solid #a14324}
+.detail{padding:5px 18px 18px 42px;font-size:14px}
+footer{border-top:1px solid #bacbbf;padding-top:14px;margin-top:20px}
+@media(max-width:760px){#metrics{grid-template-columns:1fr 1fr}.row{grid-template-columns:22px 1fr 48px 48px 56px;font-size:13px;gap:6px}.scale,.line{display:none}.detail{padding:10px}.names{font-size:12px}}
+</style>
+<header>云美故事　/　中文自由说 <a href="comparison.csv">下载逐项对照 CSV</a></header>
+<h1>同一批故事，评分怎样变了？</h1>
+<p id="intro"></p>
+<div id="metrics"></div>
+<div class="toolbar"><div><em>○ 优化前</em>　<b>● 优化后</b>　<small>点击任一行查看分项和录音特征</small></div>
+<select id="order" aria-label="排序"><option value="id">按文件序号</option><option value="new">按新分从高到低</option><option value="old">按原分从高到低</option></select></div>
+<div class="row head"><span>序号</span><span class="names">录音</span><div class="scale" id="scale"></div><em>原分</em><b>新分</b><span>变化</span></div>
+<div id="list"></div>
+<footer><p id="note"></p><p>新版按 50 分准确度估计、30 分流利度、20 分声音起伏合计。旧版第三项重复使用准确度。音高信息不足时新版回退到准确度。</p>
+<p>识别置信度会受故事词汇、口音和噪声影响。断句可能出于表演需要，声音起伏也受录音设备影响。分差扩大不能证明更符合人工评价。</p></footer>
+<script>
+const {rows,stats}=__DATA__;
+const $=id=>document.getElementById(id),f=x=>x.toFixed(2);
+const lo=5*Math.floor((Math.min(stats.old.lo,stats.new.lo)-1)/5),hi=5*Math.ceil((Math.max(stats.old.hi,stats.new.hi)+1)/5);
+const pos=x=>100*(x-lo)/(hi-lo);
+$('intro').textContent=rows.length+' 份录音 · '+[...new Set(rows.map(x=>x.coeff))].map(n=>'苛刻度 '+n.toFixed(1)).join('、')+' · 前后两次识别文字、时间戳与逐字置信度一致';
+for(const [label,key] of [['最高与最低分差','spread'],['总体标准差','sd'],['两两分差中位数','median'],['平均分','mean']]){
+ $('metrics').innerHTML+='<div>'+label+'<strong><em>'+f(stats.old[key])+'</em> → '+f(stats.new[key])+'</strong></div>'
+}
+$('note').textContent='全部 '+stats.old.pairs+' 对录音中，分差不足 1 分的从 '+stats.old.close+' 对变为 '+stats.new.close+' 对。图中横轴显示 '+lo+' 至 '+hi+' 分。';
+for(let i=0;i<=4;i++)$('scale').innerHTML+='<span>'+(lo+(hi-lo)*i/4)+'</span>';
+function display(){
+ const key=$('order').value;
+ $('list').replaceChildren();
+ for(const x of [...rows].sort((a,b)=>key==='id'?a.id-b.id:b[key].score-a[key].score)){
+  const a=x.old,b=x.new,left=pos(a.score),right=pos(b.score),diff=b.score-a.score;
+  const item=document.createElement('details');
+  item.innerHTML='<summary class="row"><span>'+String(x.id).padStart(2,'0')+'</span><span class="names"></span><div class="line"><i style="left:'+Math.min(left,right)+'%;width:'+Math.abs(left-right)+'%"></i><span class="old" style="left:'+left+'%"></span><span style="left:'+right+'%"></span></div><em>'+f(a.score)+'</em><b>'+f(b.score)+'</b><span>'+(diff>0?'+':'')+f(diff)+'</span></summary>';
+  item.querySelector('.names').textContent=x.name.replace(/\.(mp3|wav|m4a)$/i,'');
+  const d=document.createElement('div');d.className='detail';
+  for(const [title,k,note] of [
+    ['准确度估计 / 50','fyjzd','最低一成字的平均置信度为 '+f(x.tail)+' 分，低于 70 分的字占 '+f(x.low)+'%。'],
+    ['流利度 / 30','fylld','每次停顿超过半秒的部分累计 '+x.excess.toFixed(1)+' 秒，夹在两次停顿间的短片段有 '+x.short+' 处。'],
+    ['第三项 / 20','yydc',x.pitch==null?'音高信息不足，使用准确度。':'局部音高跨度中位数为 '+f(x.pitch)+' 半音，音量跨度中位数为 '+f(x.level)+' dB。']]){
+    const p=document.createElement('p');p.textContent=title+'　'+f(a[k])+' → '+f(b[k])+'　'+note;d.append(p)
+  }
+  item.append(d);$('list').append(item)
+ }
+}
+$('order').onchange=display;display();
+</script></html>
