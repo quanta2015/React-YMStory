@@ -1,294 +1,391 @@
-# 云美故事 · 杭州市余杭区云会小学故事音频评分系统
+# 云美故事 · 中文故事讲演评分系统
 
-![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.0-339933?logo=node.js&logoColor=white)
-![React](https://img.shields.io/badge/Frontend-React%2018%20%2B%20Vite%205-1D4670?logo=react&logoColor=white)
-![Ant Design](https://img.shields.io/badge/UI-Ant%20Design%205.27-1D4670?logo=antdesign&logoColor=white)
-![Express](https://img.shields.io/badge/Backend-Express%205.1-000000?logo=express&logoColor=white)
-![MySQL](https://img.shields.io/badge/Database-MySQL%208.0-4479A1?logo=mysql&logoColor=white)
-![Python](https://img.shields.io/badge/AI%20Engine-Python%203.11%2B%20%2F%20FunASR-3776AB?logo=python&logoColor=white)
-![Tests](https://img.shields.io/badge/Backend%20Tests-27%20Passed-2A6F5E)
+云美故事（YMStory）用于杭州市余杭区云会小学的故事讲演活动。学生提交一份中文故事录音，系统在本机识别语音、计算分项成绩和总分。班主任可回听原音并核对班级排名，管理员可跨校查询、重评和导出选手名单。
 
-面向**杭州市余杭区云会小学（浙江省少儿故事讲演基地）**故事朗读比赛场景打造的智能化故事音频评分与排名平台，服务**系统管理员、班主任、学生**三类角色，贯通「Excel 名单导入 → 学生自助上传音频（每人限交一次）→ 后台守护进程串行调用本地 AI 评分 → 学生即时查看成绩与班级排名 → 班主任导出本班排名公布 → 管理员全校多维筛选、批量重评与导出」的完整业务闭环。
+**活动组织**　[角色与权限](#角色与权限) · [名单与账号](#名单与账号) · [作品提交与处理](#作品提交与处理) · [评分规则](#评分规则) · [排名与导出](#排名与导出)
 
----
+**开发与运维**　[本地启动](#本地启动) · [示例演练](#示例演练) · [架构与数据](#架构与数据) · [接口索引](#接口索引) · [测试与验证](#测试与验证) · [生产部署](#生产部署) · [常见问题](#常见问题)
 
-## 目录
+> **每个学生账号只能保留一份提交。** 评分失败也会占用提交资格。要保留录音并重新计算，选“重新评分”。要让学生更换录音，选“允许重传”或“重置提交资格”。后者会删除原记录并尝试删除录音文件。
 
-- [技术栈](#技术栈)
-- [系统架构与评分链路](#系统架构与评分链路)
-- [核心功能特性](#核心功能特性)
-- [数据库模型概览](#数据库模型概览)
-- [核心 API 接口](#核心-api-接口)
-- [项目目录结构](#项目目录结构)
-- [本地开发快速启动](#本地开发快速启动)
-- [生产部署指南（HTTPS + 8088 后端）](#生产部署指南https--8088-后端)
-- [自动化测试与验证](#自动化测试与验证)
-- [编码与安全规范](#编码与安全规范)
-- [相关文档](#相关文档)
+## 角色与权限
 
----
+统一从 `/login` 登录，系统按账号角色进入对应工作台。登录页和学生页支持暂停动画，并跟随系统的减少动态效果设置。学生和教师账号由管理员导入。
 
-## 技术栈
-
-| 层级 | 核心技术与版本 | 说明 |
+| 角色与页面 | 可以做什么 | 数据范围 |
 | --- | --- | --- |
-| **前端** | React `18.3` + Vite `5.4` + Ant Design `5.27` + React Router `7.9` + Axios `1.12` | 深蓝书院视觉主题、Story SVG 品牌插画、桌面单屏自适应分页、全站移动端响应式 |
-| **后端 API** | Node.js `>= 18` + Express `5.1` + `mysql2` `3.15` + `multer` `2.0` + `xlsx` `0.18` + `jsonwebtoken` `9.0` | RBAC 权限网关、Excel 读写、单次提交原子约束、HTTP Range 音频流与生产静态托管 |
-| **后台评分守护进程** | Node.js 独立常驻进程（`backend/worker.js`） | 数据库轮询串行消费待评任务、崩溃重启自动恢复、支持管理员批量重评 |
-| **AI 语音评测引擎** | Python `3.11/3.12` + FastAPI + Uvicorn + FunASR `1.2.7` + PyTorch `2.7` + FFmpeg | 本地离线推理（SeACo-Paraformer + FSMN-VAD），无需云端语音密钥，监听 `127.0.0.1:8765` |
-| **数据库** | MySQL `8.0`（`utf8mb4_0900_ai_ci`） | 兼容多校/多班、师生关联、唯一提交约束与完整评分/转写存储 |
-| **进程与部署** | PM2 + systemd + Bash 一键部署（`deploy.sh` / `deploy-soe.sh`） | 单端口（`8088`）托管前后端，同时守护 API、Worker、Python 推理三进程 |
+| 学生 `/student` | 填写作品名称，现场录音或选择文件，试听、提交，查看状态、分项、总分和当前班级排名 | 本人作品和班级已评分人数、总人数。提交后无法通过音频接口回听 |
+| 班主任 `/teacher` | 切换班级、刷新名单、查看平均分和最高分，回听录音、查看转写、允许重传、导出 Excel | 仅限当前绑定的班级。未指定班级时默认选择所带的第一个班 |
+| 管理员 `/admin/import` | 下载模板、导入师生、查看失败行、导出初始密码表、核对班级关联 | 所有学校 |
+| 管理员 `/admin/scores` | 筛选成绩、试听与复核、单条或批量重评、重置提交资格、比较班级、导出成绩与选手名单 | 所有学校，默认管理首页 |
+| 管理员 `/admin/users` | 按角色和姓名或用户名查找账号，启用、禁用、重置密码、删除教师或批量删除学生 | 所有学校，不能禁用当前登录的管理员 |
 
----
+班主任和管理员可用原密码修改自己的密码，学生忘记密码需联系管理员。自助修改和管理员重置的新密码至少 6 位。
 
-## 系统架构与评分链路
+## 本地启动
+
+本节命令适用于 macOS 或 Linux，均从**仓库根目录**运行。先准备以下环境。
+
+- Node.js 20 或更高版本和 npm。最低版本取自[前端锁文件](frontend/package-lock.json)中 React Router 的要求。
+- 已启动的 MySQL 8，支持 `utf8mb4_0900_ai_ci` 排序规则。
+- Python 3.11（含 `venv`），以及能从 `PATH` 找到的 `ffmpeg` 和 `ffprobe`。
+
+### 1. 安装依赖并准备配置
+
+```bash
+npm --prefix app/backend ci
+npm --prefix app/frontend ci
+test -f app/backend/.env || cp app/backend/.env.example app/backend/.env
+chmod 600 app/backend/.env
+```
+
+编辑 `app/backend/.env`。**把模板中的 `PORT=3001` 改为 `PORT=3101`**。[Vite](frontend/vite.config.js) 将 `/api` 转发到 `127.0.0.1:3101`，后端未配置端口时会监听 `3001`。
+
+| 设置 | 配置说明 |
+| --- | --- |
+| `DB_HOST`、`DB_PORT`、`DB_USER`、`DB_PASSWORD`、`DB_NAME` | 默认连接 `127.0.0.1:3306`，库名 `ym_story`。开发使用单独的库，初始化账号需要建库、建表及补列权限 |
+| `JWT_SECRET`、`JWT_EXPIRES_IN` | 用 `openssl rand -hex 32` 生成独立密钥并替换占位值。服务启动要求至少 8 个字符，登录凭证默认有效 12 小时 |
+| `DEFAULT_ADMIN_USER`、`DEFAULT_ADMIN_PASS` | 首次建库前设置管理员用户名和密码。用户名默认 `admin`，请替换模板密码 |
+| `DEFAULT_IMPORT_PASSWORD` | 新建师生账号且表格密码为空时使用的统一密码。代码默认 `123456`，正式导入建议为每个账号单独填写密码 |
+| `SOE_API_URL`、`SOE_SCORE_COEFF`、`SOE_TIMEOUT_MS` | 评分服务根地址默认 `http://127.0.0.1:8765`，评分系数默认 `2.0`，单次请求超时默认 `180000` 毫秒 |
+| `WORKER_POLL_MS`、`DB_CONNECTION_LIMIT` | Worker 空闲轮询间隔默认 `2000` 毫秒，最低 `500` 毫秒。数据库连接池默认每进程最多 20 个连接 |
+
+保存配置后初始化数据库，并准备本地模型。首次下载依赖和模型需要联网。模型文件齐全后，推理可离线进行。
+
+```bash
+npm --prefix app/backend run init-db
+(
+  cd app/Aiscore || exit 1
+  python3.11 -m venv .venv
+  .venv/bin/python -m pip install -r requirements.txt
+  .venv/bin/python -m src.models
+)
+```
+
+[初始化脚本](backend/scripts/init-db.js) 创建缺失的库、五张表和默认学校，为旧的提交表补充 `work_title` 列。仅当配置的用户名不存在时才创建管理员。重复运行不会更新已有账号的密码或角色。
+
+模型默认存放在 `~/.cache/modelscope/hub/models/iic`。自定义目录时，在下载和启动评分服务的终端设置相同的 `STORY_MODELS` 环境变量。
+
+### 2. 启动四个进程
+
+先在终端一启动 Aiscore。`STORY_WARMUP=1` 会用示例录音执行真实推理，自检通过后才对外响应就绪检查。
+
+```bash
+(cd app/Aiscore && STORY_WARMUP=1 .venv/bin/python -m uvicorn src.api:app --host 127.0.0.1 --port 8765)
+```
+
+在另外三个终端分别运行以下命令。先确认评分服务就绪，再启动 Worker。
+
+| 终端 | 命令 | 用途 |
+| --- | --- | --- |
+| 二 | `npm --prefix app/backend start` | Express API |
+| 三 | `npm --prefix app/backend run worker` | 消费评分队列 |
+| 四 | `npm --prefix app/frontend run dev -- --host 127.0.0.1` | Vite 开发服务器 |
+
+```bash
+curl -fsS http://127.0.0.1:8765/readyz
+curl -fsS http://127.0.0.1:3101/api/health
+curl -fsS http://127.0.0.1:5173/api/health
+```
+
+第一条应返回 `"ready":true` 和模型进程 PID，后两条应返回 `"status":"ok"`。第三条经过 Vite 代理。打开 [登录页](http://127.0.0.1:5173/login)，端口被占用时以 Vite 输出的地址为准。
+
+## 示例演练
+
+在空的开发库中，用随附文件验证一次完整流程。切换角色前先退出当前账号。
+
+1. 用初始化时设置的管理员账号登录，进入“人员与班级导入”，先后上传 [测试学生名单](test-data/测试学生名单.xlsx) 和 [测试教师名单](test-data/测试教师名单.xlsx)。应新增 10 名学生、3 名教师，关联云美实验小学的 3 个班级。每次导入后可立即导出本次初始密码表。
+2. 选择三年级二班的一名学生，按名单或本次密码表登录。填写作品名，切换到文件上传，试听并提交[示例故事](Aiscore/examples/story.mp3)。等待页面显示总分、三项分数和班级排名。
+3. 用该班班主任账号登录。若只有这名学生提交并完成评分，应看到全班 3 人、已评 1 人、未提交 2 人。回听作品，核对转写和本班 Excel。
+4. 回到管理员的“成绩查询与导出”，点击班级名称查看排名，再选“一键导出全部学校成绩”。上述条件下，成绩表有 10 名学生，选手名单有 1 人。
+
+## 名单与账号
+
+### Excel 如何导入
+
+在“人员与班级导入”下载模板，删除示例行后填写。支持 `.xlsx` 和 `.xls`，文件大小限制为 10 MiB。系统只读取第一个工作表，第一行是表头，跳过空行。建议把学号、工号和密码列设为文本，保留前导零。
+
+| 名单 | 必填列 | 可选列 | 填写示例 |
+| --- | --- | --- | --- |
+| 学生 | 年级、班级、姓名、用户名（可用学号） | 学校名称、密码、性别 | 年级填 `三年级` 或 `3`，班级填 `1班` 或 `1` |
+| 班主任 | 姓名、用户名（可用工号）、管理班级 | 学校名称、密码、性别 | 同校多班写在一行，如 `3-1、三年级二班`。单班也可分列填写“年级”和“班号” |
+
+[导入服务](backend/services/importService.js)接受 1–12 年级和 1–99 班。班级统计的年级筛选和批量删除学生只接受 1–6 年级。教师的管理班级会去重，任一班级无法解析时整行失败。
+
+缺少必填表头会拒绝整份文件。通过表头检查后，每行单独提交事务，某行失败不会回滚其他成功行。导入报告给出新增、更新、失败数量和出错行号。
+
+### 重复导入如何处理
+
+- **学校和班级**按需创建。校名留空归入“默认学校”。双陈、西山两个校区的全称按 [校名映射](backend/utils/schoolUtil.js) 归一。学校、年级和班号共同确定班级，同名班级可分属不同学校。
+- **用户名全库唯一**。角色冲突时拒绝该行。角色相同时，即使学校不同也会更新原账号。若不同学校使用相同学号，请提前分配不同的登录名。
+- **密码留空**时，新账号使用 `DEFAULT_IMPORT_PASSWORD`，已有账号保留原密码。填写密码会覆盖已有密码。导入页提示的是默认值，若管理员改过配置，以本次初始密码表为准。该表只包含本次新增且未填密码的账号，请在刷新或下次导入前导出并妥善保管。
+- **学生调班或转校**会同步修改提交记录的学校、年级和班号，保留原成绩、文件路径与已用的提交资格。原始录音不会随调班移动。
+- **班主任重导**会用该行的全部管理班级替换旧绑定。同一教师分成多行时，以最后成功的一行为准。一个班可以关联多名教师。
+
+### 禁用和删除的影响
+
+| 操作 | 确认与影响 |
+| --- | --- |
+| 禁用账号 | 保留账号和作品，后续受保护的请求会被拒绝。禁用学生从成绩名单、人数、均分、排名和成绩导出中排除，重新启用后恢复 |
+| 删除教师 | 输入教师用户名确认。移除该账号及任教关系，保留班级、学生、作品和成绩 |
+| 批量删除学生 | 指定学校和年级，可选班号。先预览人数及作品数，再输入人数确认。服务端复核学生 ID 列表及范围，名单变化或有作品正在评分时拒绝执行 |
+
+**批量删除包含禁用学生。** 删除账号会级联删除数据库中的提交和成绩记录，磁盘原音频仍保留。操作前应备份数据库和录音，并按学校的数据保留要求处理留存文件。
+
+## 作品提交与处理
+
+学生可在“现场录音”和“上传音频”之间切换。作品名称去除首尾空白后须为 1–100 个字符。未填写时提交按钮不可用，点击“请先填写作品名称”可定位到输入框。“提交须知”列出录音和文件要求。
+
+- **现场录音**需要 HTTPS 或本机安全环境及麦克风权限。支持暂停、继续、重录和音量指示。录音不足 5 秒需重录，录满 10 分钟自动停止，[浏览器录音器](frontend/src/utils/wavRecorder.js)生成 16 kHz、单声道、16 位 PCM WAV。
+- **上传音频文件**支持点击选择和拖放单个 MP3、WAV 或 M4A，大小上限为 30,000,000 字节。浏览器能读到时长时会拦截不足 5 秒的文件。10 分钟上限仅针对现场录音。
+
+两种方式都能在提交前试听。切换时保留本页的两份草稿，刷新页面会丢失草稿。开启麦克风、录音、暂停或上传期间无法切换。点击“确认提交故事音频”时只发送当前选中的音频。
+
+上传接口先检查作品名、文件后缀、大小和空文件。成功写入提交记录后返回 HTTP `201`。[学生页](frontend/src/pages/StudentPage.jsx)在排队和评分期间每 3 秒查询一次，上传报错时也会核对提交状态。实际格式、音轨和语音内容由评分服务继续检查，所以已上传的文件仍可能无法计分。
+
+| 状态 | 含义与后续处理 |
+| --- | --- |
+| `not_submitted` | 查询时没有对应提交记录，可以提交。数据库中没有这个状态值 |
+| `pending` | 录音已保存，等待 Worker 领取。再次提交返回 `409` |
+| `scoring` | Worker 已领取任务。此时跳过重评，拒绝重置提交资格 |
+| `completed` | 结果已写回，学生看到总分、分项和当前班级排名。其他同学评分后可刷新查看最新名次 |
+| `failed` | 无有效成绩，不参与排名。学生只看到已知录音问题或通用提示，班主任和管理员可悬停失败状态查看原因 |
+
+### 什么时候重评，什么时候重传
+
+| 场景 | 操作人和操作 | 对原记录的影响 |
+| --- | --- | --- |
+| 服务超时、模型恢复、评分规则更新 | 管理员在成绩列表点“重新评分”或勾选后批量重评。全选仅覆盖当前页可操作记录 | 保留原音频、作品名和提交时间，清空旧分数、转写、分析、错误和评分时间，回到 `pending` |
+| 选错文件、录音损坏、内容太短或重复 | 本班班主任点“允许重传”，或管理员点“重置提交资格”，确认后让学生刷新 | 删除提交和成绩，尝试移除原音频。学生可重新提交一次 |
+
+失败记录不会自动重试。系统按学生账号限制提交次数，不区分比赛场次，也不保留重评前的分数。更换评分规则前请留存本轮结果，并对需要同场比较的作品采用相同规则。
+
+## 评分规则
+
+平台使用无稿讲述模式 `story-v2`。Worker 向本机 `POST /v1/evaluate?view=story` 发送文件、空的 `RefText`、`SessionId=sub_<提交ID>` 和 `ScoreCoeff`（范围 1–4，默认 2）。作品名、学生姓名、年级和其他人的分数都不参与打分。
+
+[音频处理](Aiscore/src/audio.py) 先用 ffprobe 核验音轨，拒绝视频和损坏文件，再用 FFmpeg 解码为 16 kHz 单声道。FSMN-VAD 切分语音，SeACo-Paraformer 识别中文，程序提取逐字时间、识别置信度、音高和音量。
+
+**无稿有效性检查**要求同时满足以下四项。录音总时长包含静音，不能直接代替有效语音时长。
+
+- 至少识别出 30 个汉字。
+- 至少包含 10 种不同的汉字。
+- 合并每个识别字对应的时间区间后，有效语音至少 5 秒。
+- 滑动截取连续四字组合，去重后的组合数至少占全部组合的 35%。
+
+未通过[内容检查](Aiscore/src/eligibility.py)时，评分服务返回 `422`，Worker 将提交记为 `failed`。通过后，各分项按下表加权，负值按零计，每项先四舍五入到两位小数，再相加得到百分制总分 `Work.score`。
+
+| 页面分项 | 加权字段与计算 | 模型依据 |
+| --- | --- | --- |
+| 发音准确度，50 分 | `fyjzd = PronAccuracy × 0.5` | 综合全篇识别置信度和最低一成字的表现，短录音降低低分字的权重 |
+| 讲述流利度，30 分 | `fylld = PronFluency × 30` | 原始值为 0–1，考虑有效语速、长停顿和被停顿切开的短片段 |
+| 综合表达，20 分 | `yydc = SuggestedScore × 0.2` | 评估局部音高与音量起伏。有效音高不足时使用准确度估计作为第三项原始值 |
+
+语音识别会受口音、设备和噪声影响，故事中的戏剧性停顿也可能降低流利度。无稿评分无法核对原文漏读、判断故事情节或验证情感表达是否恰当。对临界名次和异常低分，建议回听录音后再决定。
+
+[Aiscore 独立工具](Aiscore/README.md) 还支持本地网页逐字回听、完整 JSON 下载、有稿朗读 `guided-v1`、Base64 分片、命令行批量评测和两轮结果对比。这些独立评测不会写入比赛数据库。
+
+## 排名与导出
+
+班级名单包含启用且未提交的学生。**已提交**包括排队中、评分中、已评分和评分失败。**已评分**要求 `completed` 且总分有效。完成率等于已评分人数除以启用学生人数。均分、最高分、最低分只统计已评分学生。
+
+| 名次 | 比较范围 | 筛选的影响 |
+| --- | --- | --- |
+| 班级排名 `class_rank` | 同学校、同年级、同班号的已评分学生 | 先排名再筛选和分页 |
+| 个人排名 `school_rank` | 同一学校所有年级的已评分学生 | 先排名再筛选和分页，各校独立计算 |
+| 班均排名 | 对符合统计条件的班级，按保留两位小数的均分降序排名。无成绩的班级保留但无名次 | 统计页按当前选中的学校和年级比较。点开班级详情后，顶部显示该班在本校全部班级中的均分排名 |
+
+[个人排名](backend/utils/rankingUtil.js)和[班均排名](backend/services/classStatisticsService.js)均采用并列后跳号的规则。例如 95、90、90、86 分对应第 1、2、2、4 名。未评分学生没有名次，班级排名详情将其列在末尾。班级统计图对比当前页的班均分与班内个人最高分，点击柱形或班级名称可查看全班排名。
+
+| Excel 入口 | 导出内容 |
+| --- | --- |
+| 班主任“导出本班成绩 Excel” | 当前所带班级的完整名单、状态、作品名、总分、分项、班级排名和时间 |
+| 管理员“导出筛选成绩 Excel” | 按表头的学校、班级、姓名或用户名、状态组合筛选，导出所有匹配行，保留原班级和校内个人排名 |
+| 管理员“一键导出全部学校成绩” | 忽略当前筛选和分页，从完整班级列表逐校取数，每校生成成绩表和选手名单两张工作表。按年级、班号和班内名次排列，全部成功后下载一个工作簿 |
+
+**选手按班级排名 1–5 入选**，包括并列第 5 名。例如某班名次为 `1、2、3、4、5、5、7`，会导出 6 名选手。人数不足 5 人的班级只列出已有名次的学生。名单由[前端导出模块](frontend/src/utils/schoolExport.js)生成，依赖[后端成绩表](backend/services/adminService.js)的中文表头。
+
+## 架构与数据
 
 ```mermaid
 flowchart LR
-    Browser["学生 / 班主任 / 管理员<br/>(PC & 手机浏览器)"] -->|HTTPS :443| Nginx["Nginx<br/>runzhixin.xyz"]
-    Nginx -->|HTTP 127.0.0.1:8088| API["ymstory-backend<br/>(Express 5 + 静态 SPA)"]
-    API -->|读写用户/班级/提交记录| MySQL[("MySQL 8.0<br/>ym_story")]
-    API -->|音频落盘| Disk[("本地磁盘<br/>backend/uploads/")]
-    Worker["ymstory-worker<br/>(独立 DB 轮询守护进程)"] -->|每 2s 原子抢占 pending| MySQL
-    Worker -->|读取音频| Disk
-    Worker -->|POST /v1/evaluate?view=story<br/>127.0.0.1:8765| SOE["ymstory-soe<br/>(Python FastAPI + FunASR + FFmpeg)"]
-    SOE -->|返回总分/分项/转写 JSON| Worker
-    Worker -->|回写分数与 completed 状态| MySQL
+    Browser["浏览器"] --> Dev["开发环境 Vite 5173"]
+    Browser --> Prod["生产环境 Nginx 443"]
+    Dev -->|/api| API["Express API<br/>开发 3101 / 生产 8088"]
+    Prod -->|页面和 API| API
+    API <-->|读写业务数据| DB[("MySQL 8")]
+    API <-->|保存和回放| Disk[("backend/uploads")]
+    Worker["Node.js Worker"] <-->|领取任务和回写结果| DB
+    Disk -->|读取录音| Worker
+    Worker -->|上传整份文件| SOE["Aiscore 127.0.0.1:8765"]
+    SOE -->|分数和转写| Worker
 ```
 
-### 音频异步评分闭环
-1. **上传落盘**：学生上传 `.mp3` / `.wav` / `.m4a`（上限 `30 MB`），经 `multer` 后缀与体积校验后落盘至 `backend/uploads/<school_id>/<grade>-<class_no>/`，写入 `story_submissions`（`status = 'pending'`，`UNIQUE KEY uk_student_once(student_id)` 防止重复提交）。
-2. **原子抢占**：独立守护进程 `worker.js` 按 `submitted_at ASC, id ASC` 串行轮询，执行 `UPDATE story_submissions SET status = 'scoring' WHERE id = ? AND status = 'pending'` 防止重复消费。
-3. **离线 AI 评分**：`scoringClient.js` 以 `multipart/form-data` 调用本机 `http://127.0.0.1:8765/v1/evaluate?view=story`（无稿自由说模式，`ScoreCoeff = 2.0`，超时 180 秒）。
-   无稿录音先检查内容有效性，要求至少识别出 30 个汉字、5 秒有效语音，排除高度重复的试音。未通过时返回 422，Worker 记录为 failed，不生成分数，不进入班级排名。学生端只显示已知的录音问题。提交后仍按单次提交规则处理，管理员可核实后重置资格。更新此规则需同步发布 Aiscore、后端和前端。旧成绩需由管理员选择对应记录重新评分。
-4. **回写与展示**：评分完成后写入 `total_score`、`fyjzd`（发音准确度）、`fylld`（流利度）、`yydc`（综合表达）、`transcript`（AI 识别文本）及分析 JSON，状态置为 `completed`。学生页每 3 秒自动轮询并实时展示总分与当前班级排名。
-5. **自愈与重评**：`worker.js` 启动时自动把意外中断残留的 `scoring` 记录重置回 `pending`；管理员在后台勾选任意学生触发“批量重新评分”时，清空旧分数并将状态重置为 `pending`，由守护进程自动重评覆盖。
-
----
-
-## 核心功能特性
-
-### 1. 学生端（`student`）
-- **极简移动端友好体验**：用户名 + 密码登录后直接进入「云美少年讲演台」，无多余菜单干扰。
-- **严格单次递交**：数据库唯一键 + 接口并发防护，支持拖拽或手机音频选择器上传，附带实时上传进度条。
-- **即时状态反馈**：上传后展示跃动声波动效与“系统正在评分”，完成后自动展示个人总分、三维分项得分与当前班级排名（标准竞赛排名 `1-2-2-4`）。
-
-### 2. 班主任端（`teacher`）
-- **严格本班数据隔离**：服务端实时查询 `story_teacher_classes` 绑定关系，绝不信任前端传入的 `classId`，跨班访问成绩、导出或试听一律返回 `403`。
-- **班级统计与排名**：顶部展示本班人数、已评/未提交数、平均分、最高分；全班名单含未提交学生，前三名以金/银/铜牌样式突出，支持多班班主任自由切换班级。
-- **试听、核验与导出**：支持在线试听本班学生原音频（短时凭证 + HTTP `206 Range` 流式播放）、查看 AI 转写文本，一键导出本班成绩与排名 `.xlsx`。
-
-### 3. 系统管理员端（`admin`）
-- **Excel 师生导入与自动关联**：支持下载标准学生/教师模板、表头别名自动识别与中文年级/班级解析（如 `三年级`、`2班`、`3-1、三年级二班`）；支持多校隔离、跨角色冲突拦截、教师重导班级全量覆盖、学生调班自动同步提交记录，并可一键导出本次自动生成初始密码的账号表（`.xlsx`）。
-- **全校多维筛选与导出**：支持按**班级、班主任、学生（姓名/用户名模糊）、状态、提交时间范围、分数范围**组合筛选，并导出筛选后的完整成绩 `.xlsx`（含真实班级排名）。
-- **批量手动重评与资格重置**：支持勾选单个或多个已提交学生一键批量重新评分（自动跳过正在 `scoring` 中的记录）；支持对损坏/错传录音重置提交资格（二次确认后删除记录与音频文件）。
-- **账号管理与单屏分页**：支持按角色/关键词检索账号、启用/禁用账号（禁用学生自动排除出班级总人数、排名与导出）与重置密码；桌面端采用 `100vh` 自适应按屏分页（无页面纵向滚动条），手机端自动切换为抽屉导航与自然滚动。
-
----
-
-## 数据库模型概览
-
-表结构定义见 [backend/sql/schema.sql](backend/sql/schema.sql)，初始化脚本见 [backend/scripts/init-db.js](backend/scripts/init-db.js)：
-
-| 表名 | 职责与核心约束 |
+| 模块 | 技术与源码入口 |
 | --- | --- |
-| `story_schools` | 学校表（`uk_school_name`），默认初始化 `id = 1`（`默认学校`），多校导入互不碰撞 |
-| `story_users` | 统一用户表（`admin` / `teacher` / `student`），`uk_username`、`password_hash`（`scrypt` 随机盐）、`grade`、`class_no`、`classes` JSON、`status`（0正常/1禁用） |
-| `story_classes` | 班级表（`uk_school_grade_class`），规范化 `class_key`（如 `3-1`）与中文名（如 `三年级一班`） |
-| `story_teacher_classes` | 班主任—班级多对多关联表（`uk_teacher_class`），作为班主任权限隔离与管理员按教师筛选的权威依据 |
-| `story_submissions` | 音频提交与评分结果表（`uk_student_once(student_id)` 强制每人仅交一次），保存音频元信息、状态机（`pending`/`scoring`/`completed`/`failed`）、总分、分项分、转写文本及原始返回 JSON |
+| [前端](frontend/package.json) | React 18、Vite 5、Ant Design 5、React Router 7、Axios。由 [App.jsx](frontend/src/App.jsx) 分配页面，[Three.js 场景](frontend/src/components/story/StoryStage.jsx)支持静态插画回退，[Chart.js 图表](frontend/src/components/ClassComparisonChart.jsx)展示班级对比 |
+| [后端](backend/package.json) | Node.js、Express 5、mysql2、Multer、xlsx。[server.js](backend/server.js) 装配路由，[中间件](backend/middleware/)校验身份和角色，[服务层](backend/services/)负责事务和业务规则 |
+| [评分队列](backend/worker.js) | 以 MySQL 提交表为队列，[任务处理](backend/services/scoringWorkerService.js)和 [HTTP 客户端](backend/services/scoringClient.js)独立于 Web 进程运行 |
+| [语音模型](Aiscore/requirements.txt) | Python、FastAPI、Uvicorn、FunASR 1.2.7、PyTorch 2.7、FFmpeg。参见[识别](Aiscore/src/recognition.py)、[无稿分项](Aiscore/src/delivery.py)和[结果组装](Aiscore/src/scoring.py) |
 
----
+### 五张业务表
 
-## 核心 API 接口
+[建表 SQL](backend/sql/schema.sql) 使用 InnoDB 和 `utf8mb4_0900_ai_ci`。数据库保存评分结果，查询时按当前有效名单计算排名。
 
-| 模块 | 方法与路径 | 权限 | 说明 |
-| --- | --- | --- | --- |
-| 健康检查 | `GET /api/health` | 公开 | 探测后端与 MySQL 连通性 |
-| 认证 | `POST /api/auth/login` | 公开 | 登录签发 JWT（防枚举、5 次错锁 1 分钟） |
-| 认证 | `GET /api/auth/me` | 已登录 | 获取当前用户信息（实时校验禁用状态） |
-| 认证 | `POST /api/auth/change-password` | `admin`/`teacher` | 修改本人登录密码 |
-| 学生 | `GET /api/student/submission` | `student` | 查询个人提交状态、总分、分项分及班级排名 |
-| 学生 | `POST /api/student/submission` | `student` | 上传故事音频（`multipart/form-data`，限一次） |
-| 班主任 | `GET /api/teacher/classes` | `teacher` | 获取所带班级列表 |
-| 班主任 | `GET /api/teacher/scores` | `teacher` | 获取本班学生成绩与排名（支持 `classId` 校验） |
-| 班主任 | `GET /api/teacher/scores/export` | `teacher` | 导出本班成绩与排名 `.xlsx` |
-| 音频流 | `POST /api/audio/:id/ticket` | `admin`/本班`teacher` | 签发 5 分钟单条音频短时播放凭证 |
-| 音频流 | `GET /api/audio/:id?ticket=...` | 持有效凭证/Bearer | HTTP `206 Range` 流式播放原音频 |
-| 管理员 | `GET /api/admin/templates/{students,teachers}` | `admin` | 下载学生 / 教师标准 Excel 导入模板 |
-| 管理员 | `POST /api/admin/import/{students,teachers}` | `admin` | 导入学生 / 教师 Excel 并自动建立关联 |
-| 管理员 | `POST /api/admin/import/export-credentials` | `admin` | 导出本次自动生成的账号密码 `.xlsx` |
-| 管理员 | `GET /api/admin/scores` / `scores/export` | `admin` | 全校多维组合筛选成绩 / 导出筛选结果 `.xlsx` |
-| 管理员 | `POST /api/admin/submissions/rescore` | `admin` | 勾选多个 `submission_ids` 批量手动重新评分 |
-| 管理员 | `DELETE /api/admin/submissions/:id` | `admin` | 重置单生提交资格（删记录与音频） |
-| 管理员 | `GET /api/admin/classes` / `teachers` / `users` | `admin` | 班级关联一览、教师列表、账号启禁用与重置密码 |
+| 表 | 关键关系 |
+| --- | --- |
+| `story_schools` | 学校名唯一，`id=1` 为默认学校 |
+| `story_users` | 三类账号共用一张表。学生按学校、年级、班号归班，`status=0` 启用，`1` 禁用 |
+| `story_classes` | 学校、年级、班号联合唯一，班级代码如 `3-1`。接口中的 `classId` 使用班级表主键 |
+| `story_teacher_classes` | 教师与班级多对多。服务端以此表校验班主任的查询、导出、试听和重传权限 |
+| `story_submissions` | `student_id` 唯一，保存作品名、相对路径、状态、原始指标、加权分、转写、分析和完整响应 JSON 或错误原因 |
 
----
+### 上传和队列如何配合
 
-## 项目目录结构
+1. API 将文件暂存到 `backend/uploads/tmp/`，再移至 `backend/uploads/<school_id>/<grade>-<class_no>/`。数据库以 `stored_path` 定位文件。并发重复提交由唯一键拦截，插入失败时清理本次文件。
+2. Worker 按 `submitted_at`、`id` 升序取最早的待评记录，只在状态仍为 `pending` 时改成 `scoring`。每次处理一条，完成后立即取下一条。
+3. `NODE_ENV=production` 时，Worker 在领取前请求 `/readyz`，未就绪则保留排队状态。开发模式跳过此检查。已领取任务若超时、文件缺失或评测失败，会记录失败原因。
+4. 评分成功要求 `Response.Status=Finished` 且 `Work.score` 能转为有效数值。Worker 回写分数、转写、分析和评分时间，学生页下一次轮询即可读到结果。
 
-```text
-app/
-├── README.md                          # 本说明文档
-├── Aiscore/                           # Python 本地 AI 语音评测服务（FastAPI + FunASR）
-│   ├── requirements.txt               # Python 依赖清单
-│   ├── src/                           # 核心评测包（api.py, audio.py, recognition.py, scoring.py, models.py 等）
-│   └── tests/                         # Python 单元测试
-├── backend/                           # Node.js Express 5 后端与评分守护进程
-│   ├── server.js                      # Express 应用装配、API 路由与生产 SPA 静态托管
-│   ├── worker.js                      # 独立数据库轮询评分守护进程
-│   ├── .env.example                   # 本地环境变量模板
-│   ├── config/db.js                   # MySQL 连接池与事务封装
-│   ├── sql/schema.sql                 # 5 张核心表 MySQL 8 DDL
-│   ├── scripts/init-db.js             # 幂等建库、建表与默认管理员初始化脚本
-│   ├── middleware/                    # JWT 鉴权、RBAC 角色守卫、登录防爆破限流
-│   ├── routes/                        # auth / student / teacher / admin / audio 路由层
-│   ├── services/                      # 业务逻辑、Excel 导入、评分客户端与 Worker 服务
-│   ├── utils/                         # scrypt 密码、中文班级解析、1-2-2-4 排名、Excel 工具
-│   └── tests/                         # 6 组后端集成与回归测试（27 项用例）
-├── frontend/                          # React 18 + Vite 5 + Ant Design 5 前端
-│   ├── index.html
-│   ├── vite.config.js                 # 开发代理 /api -> http://127.0.0.1:3001
-│   └── src/
-│       ├── api/client.js              # Axios 实例、Bearer 注入、Blob 错误解码与下载工具
-│       ├── context/AuthContext.jsx    # 登录态与角色跳转上下文
-│       ├── hooks/useViewportPageSize.js # 桌面端按视口高度动态计算表格分页大小
-│       ├── styles/yunhui.css          # 云会小学深蓝鎏金主题与移动端响应式样式
-│       ├── components/                # YunhuiBrand（Story SVG 徽标/插画）、AudioPreviewModal、ChangePasswordModal
-│       └── pages/                     # LoginPage、StudentPage、TeacherPage、AdminLayout/Scores/Import/Users
-├── deploy/                            # 阿里云 8088 端口一键部署套件
-│   ├── deploy.sh                      # 主部署脚本（编译前端 + 暂存区部署 + PM2 重载 + 双端口探活）
-│   ├── deploy-soe.sh                  # Python Aiscore 部署脚本（自动优先安装 CPU 版 PyTorch + 拉取模型）
-│   ├── ecosystem.config.js            # PM2 守护 API 与 Worker
-│   ├── soe-service.sh                 # systemd 评分服务、资源限制与就绪检查
-│   ├── .env.example                   # 本地 SSH 部署配置模板（永不上传）
-│   └── backend.env.example            # 生产后端运行环境模板（上传后权限 600）
-└── test-data/                         # 可直接导入测试的示例 Excel 名单
-    ├── 测试学生名单.xlsx
-    └── 测试教师名单.xlsx
-```
+**同一数据库只运行一个 Worker。** 启动时会将全部 `scoring` 记录放回 `pending`，并行启动第二个实例可能重复处理进行中的任务。收到 `SIGINT` 或 `SIGTERM` 时，Worker 等当前任务结束并关闭连接池。API 与 Worker 必须连接同一数据库并访问同一份录音目录。
 
----
+### 登录与音频访问
 
-## 本地开发快速启动
+- [登录服务](backend/services/authService.js) 用带随机盐的 scrypt 校验密码。用户名不存在和密码错误均返回 `401`。同一用户名累计 5 次验证失败后锁定 60 秒，后续请求返回 `429`。成功登录清除计数，计数只保存在当前 API 进程内。
+- [前端](frontend/src/context/AuthContext.jsx) 将 JWT 和用户信息保存在 `localStorage`，恢复会话时调用 `/api/auth/me`。受保护请求携带 `Authorization: Bearer <JWT>`，后端每次查库校验账号状态和角色。退出会清除本地凭证，修改密码不会自动撤销已签发的 JWT。
+- [音频接口](backend/routes/audio.js) 供管理员和本班班主任使用。播放器先申请绑定用户和单份提交的 5 分钟票据，播放时再次校验权限。支持 HTTP Range 分段读取，拒绝 URL 中的 `?token=` 登录凭证。请勿将 `uploads/` 配置为公开静态目录。
 
-### 前置依赖
-- Node.js `>= 18`（推荐 `20`）
-- MySQL `8.0`
-- Python `3.11` 或 `3.12` + `ffmpeg` / `ffprobe`
+## 接口索引
 
-### 1. 启动本机 Python AI 语音评测服务（`Aiscore`）
+下表列出 [Express 路由](backend/routes/)，完整路径均以 `/api` 开头。除健康检查、登录和持票播放外需要 Bearer 凭证。上传使用 `multipart/form-data`，其他有请求体的接口使用 JSON。
+
+| 方法与路径 | 角色 | 用途或参数 |
+| --- | --- | --- |
+| `GET /api/health` | 公开 | 执行 `SELECT 1`，数据库不可用时返回 `503` |
+| `POST /api/auth/login` | 公开 | `username`、`password`，返回 `token` 与 `user` |
+| `GET /api/auth/me` | 已登录 | 当前账号资料 |
+| `POST /api/auth/change-password` | 管理员、班主任 | `oldPassword`、`newPassword` |
+| `GET /api/student/submission` | 学生 | 本人提交状态、成绩、班级排名和人数 |
+| `POST /api/student/submission` | 学生 | `work_title`、`file` |
+| `GET /api/teacher/classes` | 班主任 | 所带班级 |
+| `GET /api/teacher/scores` | 班主任 | 可传 `classId`，返回班级、统计和全班名单 |
+| `GET /api/teacher/scores/export` | 班主任 | 按 `classId` 导出本班 Excel |
+| `DELETE /api/teacher/submissions/:id` | 班主任 | 按提交 ID 允许本班学生重传 |
+| `POST /api/audio/:submissionId/ticket` | 管理员、本班班主任 | 申请试听票据 |
+| `GET /api/audio/:submissionId` | 管理员、本班班主任 | Bearer 或 `?ticket=…`，有效范围请求返回 `206` |
+
+以下接口仅限管理员。
+
+| 方法与路径 | 用途或参数 |
+| --- | --- |
+| `GET /api/admin/templates/students`、`GET /api/admin/templates/teachers` | 下载学生、教师模板 |
+| `POST /api/admin/import/students`、`POST /api/admin/import/teachers` | 上传 `file`，返回导入报告和 `generatedAccounts` |
+| `POST /api/admin/import/export-credentials` | 将报告的 `generatedAccounts` 数组作为请求字段 `accounts` 传入，生成 Excel |
+| `GET /api/admin/classes`、`GET /api/admin/teachers` | 班级关联与人数汇总、启用教师列表 |
+| `GET /api/admin/scores` | 成绩筛选和分页，返回 `total`、`page`、`pageSize` 和 `rows` |
+| `GET /api/admin/scores/export` | 不分页。传 `scope=school` 和 `schoolId` 时导出该校全部成绩，忽略其余筛选条件 |
+| `GET /api/admin/class-statistics` | 支持 `schoolId`、`grade`、`classId`、`teacherId`，返回班级统计与排名 |
+| `GET /api/admin/classes/:id/rankings` | 班级详情和学生排名，`pageSize` 最大 100 |
+| `POST /api/admin/submissions/rescore` | `submission_ids` 数组，返回入队数、跳过的评分中 ID 和未找到的 ID |
+| `DELETE /api/admin/submissions/:id` | 按提交 ID 重置资格 |
+| `GET /api/admin/users` | `role`、`keyword`、`classId` 和分页参数 |
+| `PATCH /api/admin/users/:id/status` | `status` 为 `0` 或 `1` |
+| `POST /api/admin/users/:id/reset-password` | `newPassword` |
+| `DELETE /api/admin/teachers/:id` | 请求体 `confirmation` 为教师用户名 |
+| `POST /api/admin/users/bulk-delete/preview` | `schoolId`、`grade`、可选 `classNo`，返回人数、作品数及 `fingerprint` |
+| `POST /api/admin/users/bulk-delete` | 同一范围加 `fingerprint` 和字符串形式的确认人数 `confirmation` |
+
+成绩页面使用 `schoolId`、`classId`、`student`、`status`。成绩接口还支持 `grade`、`classNo`、`teacherId`、`startTime`、`endTime`、`minScore`、`maxScore`。时间按提交时间过滤。`sortBy` 可选 `total_score` 或 `submitted_at`，`sortOrder` 可选 `asc` 或 `desc`，默认按总分降序。成绩与账号列表默认 `page=1`、`pageSize=20`，每页最多 200 条。
+
+Aiscore 在独立端口提供 [FastAPI 接口](Aiscore/src/api.py)。`GET /` 打开本地评测页，`GET /example.mp3` 读取示例，`GET /readyz` 检查预热结果，`POST /v1/evaluate` 接收整份音频，`POST /v1/chunks` 接收有序分片。服务没有登录鉴权，仅绑定回环地址。
+
+## 测试与验证
+
+> **后端测试会清空测试库的五张业务表。** [测试助手](backend/tests/helpers/testDb.js) 读取 `DB_HOST` 等连接配置，使用 `TEST_DB_NAME` 指定的库，默认 `ym_story_test`。请先确认连接的是开发实例，使用可清空的专用库和独立的上传目录。不要在生产部署目录执行测试。
+
 ```bash
-cd app/Aiscore
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m src.models
-.venv/bin/python -m uvicorn src.api:app --host 127.0.0.1 --port 8765
+TEST_DB_NAME=ym_story_test DEFAULT_IMPORT_PASSWORD=123456 npm --prefix app/backend test
+(cd app/frontend && node --test tests/*.test.js)
+npm --prefix app/frontend run build
+(cd app/Aiscore && .venv/bin/python -m unittest discover -s tests -v)
 ```
 
-### 2. 配置并初始化 MySQL 数据库
+- [后端测试](backend/tests/)串行验证权限、导入、并发防重、试听、排名、导出、删除和 Worker 恢复与停机。导入用例断言默认密码，命令中只为本次测试指定该值。
+- [前端导出测试](frontend/tests/schoolExport.test.js)验证按校分表、并列入选、空名单、表头和格式。构建输出到 `app/frontend/dist/`。
+- 学生端浏览器测试使用 Playwright 和模拟麦克风。首次使用可在 `app/frontend/` 执行 `npx playwright install chromium`，再从仓库根目录运行 `npm --prefix app/frontend run test:student`。已有 Chrome 时可设置 `PLAYWRIGHT_CHANNEL=chrome`。脚本会先构建，再用模拟接口检查移动端录音、上传和作品名校验。
+- [Python 测试](Aiscore/tests/)默认跳过需要模型的用例。已准备权重时，用下面的命令验证真实预热以及整文件、分片评测的一致性。
+
 ```bash
-cd app/backend
-cp .env.example .env   # 填写本地 DB_PASSWORD 与随机 JWT_SECRET
-npm install
-npm run init-db        # 自动创建 ym_story 库、5 张表及默认管理员 admin
+(cd app/Aiscore && STORY_INTEGRATION=1 .venv/bin/python -m unittest discover -s tests -v)
 ```
 
-### 3. 启动后端 API 与后台评分守护进程
-终端 1（API 服务，默认 `http://127.0.0.1:3001`）：
+修改导入表头时同步检查模板和别名映射。修改成绩列名时同步检查选手名单生成逻辑。修改评分规则时，除模型测试外还应核对后端字段映射、学生失败提示和[示例演练](#示例演练)。
+
+## 生产部署
+
+部署脚本面向 Linux 服务器。按仓库中的 Nginx 配置，`https://runzhixin.xyz` 的页面和 `/api` 请求会转发到 `127.0.0.1:8088`。Express 托管 `backend/public/` 和前端路由。PM2 管理 `ymstory-backend`、`ymstory-worker`，systemd 独立管理 `ymstory-soe.service`。
+
+### 发布前准备
+
+1. 本地准备 Bash、Node.js、npm、zip、SSH、SCP 和 sshpass。服务器需有 Node.js、npm、MySQL 8、unzip、curl、Python 与 venv、FFmpeg 和 ffprobe。评分服务安装脚本要求远端为 root，系统支持 systemd 以及 cgroup v2 的 CPU、内存和 Swap 限制。
+2. 从两个模板创建本地配置，填写真实值。脚本会用 Bash 加载配置，请正确引用包含特殊字符的值。不要提交密钥、师生密码表、录音或转写。
+3. 发布前备份数据库和服务器的 `backend/uploads/`。发布脚本保留远端上传目录，会重新同步其余后端文件，并执行数据库初始化。请把本地 `app/backend/public/` 留给打包脚本使用，脚本会清空它。
+
 ```bash
-cd app/backend
-npm start
+(
+  cd app/deploy || exit 1
+  test -f .env || cp .env.example .env
+  test -f backend.env || cp backend.env.example backend.env
+  chmod 600 .env backend.env
+)
 ```
-终端 2（数据库轮询评分守护进程）：
+
+| 配置 | 内容与去向 |
+| --- | --- |
+| [deploy/.env.example](deploy/.env.example) → `deploy/.env` | 仅本机使用。填写 `SERVER_IP`、`SERVER_PORT`、`SERVER_USER`、`SERVER_PASS`、`SERVER_PATH`，核对 `DEPLOY_PORT` 和 `SOE_PORT` |
+| [deploy/backend.env.example](deploy/backend.env.example) → `deploy/backend.env` | 上传为远端 `backend/.env`，权限 `600`。设置 `NODE_ENV=production`、数据库、随机 JWT 密钥、初始化密码和评分参数。不要混入 SSH 配置 |
+
+`PORT` 必须与 `DEPLOY_PORT` 一致（默认 `8088`）。`SOE_API_URL` 必须匹配 `http://127.0.0.1:<SOE_PORT>`（默认 `8765`）。部署脚本要求 JWT 密钥至少 16 个字符且不能使用模板占位值。Express 监听 `0.0.0.0`，使用反向代理时应限制后端端口的外部访问。
+
+### 选择发布方式
+
+| 在仓库根目录执行 | 行为 |
+| --- | --- |
+| `bash app/deploy/deploy.sh` | 常规发布。首次缺少评分服务脚本或 systemd 服务未启用时，同时安装 Aiscore。已有服务会先检查就绪状态 |
+| `bash app/deploy/deploy.sh --with-soe` | 同时更新 Python 代码和依赖，检查模型文件，重启评分服务并预热。修改评测逻辑时使用 |
+| `bash app/deploy/deploy-soe.sh` | 单独部署评分服务，适用于只维护推理环境的场景 |
+
+[主脚本](deploy/deploy.sh) 在本地构建前端并打包后端，在服务器暂存区安装依赖、初始化数据库，同步代码后重载 [PM2 进程](deploy/ecosystem.config.js)。API、评分服务和两个 PM2 进程检查通过后执行 `pm2 save`。
+
+[推理服务脚本](deploy/soe-service.sh) 限制 CPU 为一核、内存回收阈值为 2368 MiB、内存上限为 2432 MiB、Swap 上限为 256 MiB。检查时同时核对实际限额和 `/readyz` 返回的进程 PID。更换模型权重前应先停止推理服务，避免覆盖正在映射的文件。
+
+新主机还需单独配置 Nginx、证书及 PM2 开机启动。现有 [Nginx 配置](deploy/nginx-runzhixin.conf) 包含站点专用规则，上传请求体限制为 `32m`，迁移时请核对域名、证书与代理目标。使用 `pm2-root.service` 时，参照 [systemd 覆盖配置](deploy/pm2-root-ymstory.conf) 设置 MySQL 启停顺序和 240 秒停机时限，安装后执行 `systemctl daemon-reload`。PM2 给 Worker 的退出等待时间为 190 秒。
+
+## 常见问题
+
+| 现象 | 排查动作 |
+| --- | --- |
+| 登录页能打开，登录请求失败 | 分别检查直连 `3101/api/health` 和经 Vite 的 `5173/api/health`。仅后者失败时核对代理和实际 API 端口。`429` 表示登录暂时锁定 |
+| 麦克风不可用 | 使用 HTTPS 或本机地址访问，确认系统和浏览器已授权。也可切换到文件上传 |
+| 作品一直排队 | 检查 Worker 日志、数据库连接和 `/readyz`。未开启 `STORY_WARMUP=1` 时，按需加载模式的 `/readyz` 会持续返回 `503` |
+| 上传成功但评分失败 | 查看失败提示并回听。服务中断时先修复服务，再重评原录音。内容不合格时需允许重传 |
+| 试听中断 | 票据过期时重新打开试听窗口。`403` 检查账号与班级绑定，`404` 核对提交记录和 `stored_path` 所指文件 |
+| 线上出现 `502` | 先直连 `8088/api/health`，检查 PM2 中 API 与 Worker 是否都在线，再核对 Nginx 的代理目标。`/api/health` 只验证 API 和 MySQL |
+
+以下检查在**服务器部署根目录**执行，端口按默认配置填写。
+
 ```bash
-cd app/backend
-npm run worker
+curl -fsS http://127.0.0.1:8088/api/health
+pm2 status
+tail -n 60 logs/worker-out.log logs/worker-err.log
+bash soe-service.sh check 8765
+journalctl -u ymstory-soe -n 60 --no-pager
+cat /sys/fs/cgroup/system.slice/ymstory-soe.service/memory.events
 ```
 
-### 4. 启动前端开发服务（默认 `http://127.0.0.1:5173`）
-```bash
-cd app/frontend
-npm install
-npm run dev
-```
+## 相关资料
 
-打开 `http://127.0.0.1:5173`，使用默认管理员登录，进入「人员与班级导入」上传 `app/test-data/测试学生名单.xlsx` 与 `app/test-data/测试教师名单.xlsx` 即可体验完整三角色流程。
+- [HTTPS 入口与回滚说明](deploy/HTTPS.md) · [评分服务内存排查](../docs/incidents/2026-12-24-aliyun-crash-investigation.md) · [502 与进程恢复记录](../docs/incidents/2026-12-26-runzhixin-502.md)
+- [管理员界面发布记录](../docs/releases/2026-12-26-admin-ui.md) · [初版系统设计](../docs/superpowers/specs/2026-12-21-story-audio-scoring-design.md) · [初版实现计划](../docs/superpowers/plans/2026-12-21-story-audio-scoring.md)
 
----
-
-## 生产部署指南（HTTPS + 8088 后端）
-
-部署套件位于 `app/deploy/`，采用**前后端单端口融合托管**（`8088` 端口同时提供前端静态资源与 `/api/*`），PM2 守护 API 与 Worker。systemd 单独管理 `ymstory-soe.service`。部署需要 root、systemd、cgroup v2 及 CPU、内存和 Swap 控制器。
-
-生产入口为 [https://runzhixin.xyz](https://runzhixin.xyz)，由 Nginx 转发到 `127.0.0.1:8088`；AIquestion 使用 [http://runzhixin.xyz:9001](http://runzhixin.xyz:9001)。当前 Nginx 配置、验证与回滚方法见 [deploy/HTTPS.md](deploy/HTTPS.md)。
-
-### 1. 准备本地部署配置
-```bash
-cd app/deploy
-cp .env.example .env                 # 填写 SERVER_IP、SERVER_USER、SERVER_PASS（永不上传）
-cp backend.env.example backend.env   # 填写生产 DB_*、强随机 JWT_SECRET、DEFAULT_ADMIN_PASS
-```
-> `deploy.sh` 会自动拦截未替换的占位密钥、`DEPLOY_PORT` 与 `PORT` 不一致以及误将 `SERVER_PASS` 写入 `backend.env` 的配置错误。
-
-### 2. 一键发布
-```bash
-# 常规发布（首次部署若服务器未安装 Aiscore 会自动一并安装并下载 FunASR 模型；后续日常发布约 10~40 秒）
-./deploy.sh
-
-# 强制同步更新 Python Aiscore 评测代码并重载 ymstory-soe
-./deploy.sh --with-soe
-```
-
-### 3. 服务器运维注意事项
-- **防火墙/安全组**：YMStory 通过 TCP `443` 提供 HTTPS，TCP `80` 用于 HTTPS 跳转及证书续期；AIquestion 使用 TCP `9001`。`8088` 是反向代理后端端口，`8765` 仅监听 `127.0.0.1`。
-- **资源隔离**。在当前 2 核、3,499 MiB 主机上，评分进程与 FFmpeg 共用一个独立 cgroup。CPU 配额为一核，内存回收阈值为 2,368 MiB，硬上限为 2,432 MiB，Swap 上限为 256 MiB。服务启动前检查内核实际限额，缺少限制时启动失败。不要再用 PM2 启动第二份模型。
-- **就绪检查**。常规发布复用已预热的模型。更新 Python 时执行 `./deploy.sh --with-soe`。生产环境用随附样例完成真实评分后才开放端口。发布脚本将 `/readyz` 中的 PID 与 systemd 主进程核对，并检查 Worker 和 API。生产 Worker 在领取待评任务前检查就绪状态。服务离线时任务继续排队，已开始的任务若在执行期间异常中断仍需检查失败记录。
-- **运维命令**。在服务器部署根目录运行 `bash soe-service.sh check 8765` 检查就绪状态和限额。运行 `journalctl -u ymstory-soe -n 60` 查看日志。检查 `/sys/fs/cgroup/system.slice/ymstory-soe.service/memory.events` 中的 high、oom 和 oom_kill 计数。服务启动失败时先修复模型文件或限额，再执行 `./deploy.sh --with-soe`。连续失败会触发 systemd 启动频率限制。
-- **数据保护**：重新部署时脚本通过暂存区验证无误后再切换，**自动保留线上 `backend/uploads/` 历史录音与数据库数据**。
-
----
-
-## 自动化测试与验证
-
-### 后端自动化测试（27 项用例）
-```bash
-cd app/backend
-npm test
-```
-测试套件覆盖：
-- `tests/utils.test.js`：密码随机盐哈希、中英文年级/班级解析、1-2-2-4 排名、Excel 读写与别名映射。
-- `tests/auth.test.js`：登录、防枚举统一 401、5 次错锁 429、禁用账号即时吊销 Token、改密权限。
-- `tests/import.test.js`：学生/教师导入、多校隔离防冲突、跨角色拦截、教师重导班级覆盖、学生调班同步提交记录。
-- `tests/submission-worker.test.js`：单次提交并发防重（409 + 孤儿文件清理）、非法/空音频拦截、音频流 RBAC、Worker 原子抢占/失败落库/崩溃恢复、`story-soe` HTTP 客户端映射。
-- `tests/access-and-query.test.js`：班主任跨班越权 403、禁用生排除、管理员多维筛选与导出、批量重评跳过 `scoring`、重置提交资格。
-- `tests/review-fixes.test.js`：短时音频凭证 `206 Range` 流式播放、`/api` JSON 404、损坏 Excel 400、分页非数字参数容错、重评清空旧分。
-
-### 前端构建验证
-```bash
-cd app/frontend
-npm run build
-```
-
-### Python 评测引擎测试
-```bash
-cd app/Aiscore
-.venv/bin/python -m unittest discover -s tests -v
-```
-
----
-
-## 编码与安全规范
-
-- **零硬编码密钥**：`JWT_SECRET` 启动时强制校验（未配置或长度不足直接拒绝启动）；生产 `.env` 权限严格 `600`，`deploy/.env` 绝不上传至服务器。
-- **密码安全**：统一使用 Node 内置 `crypto.scrypt` + 16 字节随机盐 + `crypto.timingSafeEqual`，任何接口响应与日志均不输出 `password_hash`。
-- **数据边界**：班主任权限一律从服务端数据库实时解析 `story_teacher_classes`；学生音频绝不暴露为公开静态目录，仅允许管理员与本班班主任通过短时单条凭证访问。
-- **前后端职责分离**：后端按 `routes -> services -> utils/config` 分层；前端桌面端与移动端样式通过 `.yh-viewport-*` 媒体查询解耦，不引入外网阻塞字体 CDN。
-
----
-
-## 相关文档
-
-- 系统设计文档：[docs/superpowers/specs/2026-12-21-story-audio-scoring-design.md](../docs/superpowers/specs/2026-12-21-story-audio-scoring-design.md)
-- 实现计划文档：[docs/superpowers/plans/2026-12-21-story-audio-scoring.md](../docs/superpowers/plans/2026-12-21-story-audio-scoring.md)
-- Python 语音评测模块说明：[Aiscore/README.md](Aiscore/README.md)
+设计与发布记录反映当时的范围。现场录音、班主任允许重传、校内排名和多校选手名单等功能以当前实现为准。

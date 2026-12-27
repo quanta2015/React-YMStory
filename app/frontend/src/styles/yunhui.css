@@ -203,116 +203,6 @@ body {
   animation-delay: 0.9s;
 }
 
-/* Student live audio recorder box */
-.yh-recorder-box {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 28px 20px;
-  border-radius: 20px;
-  background: linear-gradient(180deg, #f3fbff 0%, #fffbf2 100%);
-  border: 2px dashed #89d2f2;
-  transition: all 0.25s ease;
-}
-
-.yh-recorder-box-active {
-  border-style: solid;
-  border-color: #047ebf;
-  background: linear-gradient(180deg, #eaf7fe 0%, #fffaf0 100%);
-  box-shadow: 0 8px 24px rgba(4, 126, 191, 0.1);
-}
-
-.yh-recorder-box-done {
-  border-style: solid;
-  border-color: #89d2f2;
-  background: #f5fbff;
-  padding: 20px 18px;
-  text-align: left;
-}
-
-.yh-record-fab {
-  width: 84px;
-  height: 84px;
-  border-radius: 50%;
-  border: 3px solid #ffffff;
-  background: linear-gradient(145deg, #27aae8 0%, #047ebf 100%);
-  color: #ffffff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow:
-    0 0 0 6px rgba(137, 210, 242, 0.35),
-    0 10px 22px rgba(4, 126, 191, 0.3);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-
-.yh-record-fab:hover:not(:disabled) {
-  transform: scale(1.05);
-  box-shadow:
-    0 0 0 8px rgba(248, 181, 50, 0.28),
-    0 12px 26px rgba(4, 126, 191, 0.36);
-}
-
-.yh-record-fab:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.yh-rec-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #f8b532;
-  box-shadow: 0 0 0 4px rgba(248, 181, 50, 0.32);
-  animation: yhSvgPulse 1.2s ease-in-out infinite;
-}
-
-.yh-rec-dot-paused {
-  animation: none;
-  opacity: 0.65;
-}
-
-.yh-rec-timer {
-  font-size: 36px;
-  font-weight: 800;
-  color: #045e91;
-  letter-spacing: 0.06em;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  margin-bottom: 14px;
-}
-
-.yh-rec-meter {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 44px;
-}
-
-.yh-rec-meter span {
-  width: 6px;
-  height: 100%;
-  border-radius: 99px;
-  transition: transform 0.08s ease-out;
-}
-
-/* Student upload dropzone */
-.yh-dragger .ant-upload-drag {
-  background: #f4fbff !important;
-  border: 1.5px dashed #89d2f2 !important;
-  border-radius: 14px !important;
-  padding: 26px 16px !important;
-  transition: all 0.25s ease;
-}
-
-.yh-dragger .ant-upload-drag:hover {
-  border-color: #047ebf !important;
-  background: #fffaf0 !important;
-}
-
 /* KPI stat card with left accent bar */
 .yh-stat-card {
   background: var(--yh-card);
@@ -463,40 +353,6 @@ body {
 }
 
 @media (max-width: 768px) {
-  .yh-student-header {
-    padding: 12px 14px 14px !important;
-    border-radius: 0 0 24px 24px;
-    box-shadow: 0 8px 20px rgba(4, 126, 191, 0.16);
-  }
-
-  .yh-student-main {
-    padding: 16px 14px 28px !important;
-  }
-
-  .yh-student-card {
-    padding: 20px 16px !important;
-    border-radius: 24px !important;
-    border: 2px solid #89d2f2 !important;
-    box-shadow:
-      0 6px 0 rgba(137, 210, 242, 0.38),
-      0 12px 26px rgba(4, 126, 191, 0.1) !important;
-  }
-
-  .yh-student-submit-btn {
-    width: 100% !important;
-    height: 46px !important;
-    border-radius: 16px !important;
-    box-shadow:
-      0 4px 0 #035d8f,
-      0 8px 16px rgba(4, 126, 191, 0.24) !important;
-  }
-
-  .yh-dragger .ant-upload-drag {
-    border-radius: 20px !important;
-    border-width: 2px !important;
-    padding: 20px 12px !important;
-  }
-
   .yh-admin-shell {
     height: auto !important;
     min-height: 100vh !important;
@@ -529,15 +385,6 @@ body {
     display: none !important;
   }
 }
-/* Keep both input methods visible while the existing switch selects submission mode. */
-.yh-audio-panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.yh-audio-panel { min-width: 0; padding: 20px 16px; border: 1px solid #d5e5ee; border-radius: 14px; background: #f8fbfd; }
-.yh-audio-panel.is-active { border-color: #047ebf; background: #fff; }
-.yh-audio-panel h3 { margin: 0 0 16px; color: var(--yh-ink); font-size: 17px; text-align: center; }
-.yh-audio-panel [aria-disabled="true"] { opacity: .55; }
-.yh-audio-mode-hint { margin: 14px 0 0; font-size: 13px; color: var(--yh-text-secondary); text-align: center; }
-@media (max-width: 640px) { .yh-audio-panels { grid-template-columns: minmax(0, 1fr); } }
-
 /* Administrator results filters stay attached to the table headings. */
 .admin-score-tabs { min-height:0; display:flex; flex:1; flex-direction:column; }
 .admin-score-tabs > .ant-tabs-content-holder { min-height:0; overflow:auto; }

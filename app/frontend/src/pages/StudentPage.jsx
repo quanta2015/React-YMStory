@@ -6,10 +6,9 @@ import {
   Spin,
   Row,
   Col,
-  Space,
   Alert,
   Progress,
-  Segmented,
+  Modal,
   Input,
   message
 } from "antd";
@@ -18,17 +17,20 @@ import {
   CloudUploadOutlined,
   LogoutOutlined,
   TrophyOutlined,
-  FileOutlined,
+  InfoCircleOutlined,
+  ExclamationCircleFilled,
   PauseCircleOutlined,
   PlayCircleOutlined,
   StopOutlined,
   RedoOutlined,
-  SoundOutlined
+  CheckCircleFilled
 } from "@ant-design/icons";
 import client, { getErrorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
-import { YunhuiCrest } from "../components/YunhuiBrand";
+import StoryLayout from "../components/story/StoryLayout";
+import AudioTabs from "../components/story/AudioTabs";
 import { WavRecorder, formatDuration } from "../utils/wavRecorder";
+import "../styles/student.css";
 
 const { Title, Text } = Typography;
 const { Dragger } = Upload;
@@ -47,15 +49,15 @@ export default function StudentPage() {
   // Submission mode: "record" (现场录音) | "upload" (上传音频文件)
   const [mode, setMode] = useState("record");
   const [workTitle, setWorkTitle] = useState("");
+  const [showRules, setShowRules] = useState(false);
 
   // Upload file state
   const [selectedFile, setSelectedFile] = useState(null);
   const [selectedFileUrl, setSelectedFileUrl] = useState("");
 
   // Live recording state
-  const [recordState, setRecordState] = useState("idle"); // idle | recording | paused | recorded
+  const [recordState, setRecordState] = useState("idle"); // idle | starting | recording | paused | recorded
   const [recordSeconds, setRecordSeconds] = useState(0);
-  const [micLevel, setMicLevel] = useState(0);
   const [recordedFile, setRecordedFile] = useState(null);
   const [recordedUrl, setRecordedUrl] = useState("");
   const [recordedDuration, setRecordedDuration] = useState(0);
@@ -66,10 +68,12 @@ export default function StudentPage() {
   const [uploadPercent, setUploadPercent] = useState(0);
 
   const recorderRef = useRef(null);
+  const meterRef = useRef(null);
   const timerRef = useRef(null);
   const recordedUrlRef = useRef("");
   const selectedFileUrlRef = useRef("");
-  const uploadAudioRef = useRef(null);
+  const previewRef = useRef(null);
+  const titleRef = useRef(null);
 
   const fetchSubmission = useCallback(async () => {
     try {
@@ -98,7 +102,8 @@ export default function StudentPage() {
   useEffect(() => {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
-      if (recorderRef.current) recorderRef.current.cancel();
+      recorderRef.current?.cancel();
+      recorderRef.current = null;
       if (recordedUrlRef.current) URL.revokeObjectURL(recordedUrlRef.current);
       if (selectedFileUrlRef.current) URL.revokeObjectURL(selectedFileUrlRef.current);
     };
@@ -142,7 +147,6 @@ export default function StudentPage() {
     }
     const { file, blob, durationSec } = rec.stop(`${user?.real_name || "云美故事"}_故事录音`);
     recorderRef.current = null;
-    setMicLevel(0);
 
     if (!file || file.size <= 44 || durationSec < MIN_RECORD_SECONDS) {
       message.warning("录音不足 5 秒，请重新录制完整故事");
@@ -185,20 +189,28 @@ export default function StudentPage() {
   }, [handleStopRecording]);
 
   const handleStartRecording = async () => {
+    if (recorderRef.current) return;
     setRecordError("");
-    clearRecordedAudio();
-
+    setRecordState("starting");
     const rec = new WavRecorder({
-      onLevel: (lvl) => setMicLevel(lvl)
+      // The meter updates every frame. Keep it independent of the form and 3D scene.
+      onLevel: level => meterRef.current?.style.setProperty("--level", level)
     });
+    recorderRef.current = rec;
     try {
       await rec.start();
-      recorderRef.current = rec;
+      if (recorderRef.current !== rec) {
+        rec.cancel();
+        return;
+      }
       setRecordSeconds(0);
       setRecordState("recording");
       startRecordingTimer();
     } catch (err) {
       rec.cancel();
+      if (recorderRef.current !== rec) return;
+      recorderRef.current = null;
+      setRecordState("idle");
       const msg = err?.message || "无法启动录音，请检查麦克风权限";
       setRecordError(msg);
       message.error(msg);
@@ -225,7 +237,6 @@ export default function StudentPage() {
       recorderRef.current.cancel();
       recorderRef.current = null;
     }
-    setMicLevel(0);
     clearRecordedAudio();
   };
 
@@ -255,10 +266,10 @@ export default function StudentPage() {
   };
 
   const activeFile = mode === "record" ? recordedFile : selectedFile;
-  const isActivelyRecording = recordState === "recording" || recordState === "paused";
+  const recordingBusy = ["starting", "recording", "paused"].includes(recordState);
+  const trimmedTitle = workTitle.trim();
 
   const handleUpload = async () => {
-    const trimmedTitle = workTitle.trim();
     if (!trimmedTitle) {
       message.warning("请先填写作品名称");
       return;
@@ -269,11 +280,12 @@ export default function StudentPage() {
     }
     // Some browsers cannot decode ADTS files named .mp3. Let the server check
     // when metadata is unavailable.
-    const seconds = uploadAudioRef.current?.duration;
+    const seconds = previewRef.current?.duration;
     if (mode === "upload" && Number.isFinite(seconds) && seconds < MIN_RECORD_SECONDS) {
       message.warning("录音不足 5 秒，请选择完整的故事录音");
       return;
     }
+    previewRef.current?.pause();
     const formData = new FormData();
     formData.append("work_title", trimmedTitle);
     formData.append("file", activeFile);
@@ -309,160 +321,86 @@ export default function StudentPage() {
     data?.class_name ||
     (user?.grade && user?.class_no ? `${user.grade}年级${user.class_no}班` : "");
 
+  const renderPreview = (file, url, isRecording) => (
+    <div className="studio-preview">
+      <div className="studio-preview-summary">
+        <strong><CheckCircleFilled />{isRecording ? "录音已就绪" : "音频已就绪"}</strong>
+        <span>{isRecording && `${formatDuration(recordedDuration)} · `}{(file.size / 1024 / 1024).toFixed(2)} MB</span>
+      </div>
+      <audio ref={previewRef} controls src={url} preload="metadata" aria-label="试听故事音频" />
+      <div className="studio-preview-name">
+        <span title={file.name}>{file.name}</span>
+        <Button type="link" icon={<RedoOutlined />} disabled={uploading}
+          onClick={isRecording ? clearRecordedAudio : clearSelectedFile}>
+          {isRecording ? "重新录制" : "重新选择"}
+        </Button>
+      </div>
+    </div>
+  );
+
   const renderRecorderPanel = () => {
-    if (recordState === "idle") {
-      return (
-        <div className="yh-recorder-box">
-          <button
-            type="button"
-            className="yh-record-fab"
-            onClick={handleStartRecording}
-            disabled={uploading}
-            aria-label="开始录音"
-          >
-            <AudioOutlined style={{ fontSize: 36 }} />
-          </button>
-          <div className="yh-serif" style={{ fontSize: 17, fontWeight: 700, color: "var(--yh-ink)", marginTop: 14 }}>
-            点击开始录制你的故事
-          </div>
-          <div style={{ fontSize: 13, color: "var(--yh-text-secondary)", marginTop: 4 }}>
-            录完可反复试听或重录，满意后再点击下方提交评分
-          </div>
-          {recordError && (
-            <Alert
-              type="error"
-              showIcon
-              style={{ marginTop: 14, textAlign: "left", borderRadius: 10 }}
-              message={recordError}
-            />
-          )}
-        </div>
-      );
-    }
+    if (recordedFile) return renderPreview(recordedFile, recordedUrl, true);
 
-    if (recordState === "recording" || recordState === "paused") {
-      const isPaused = recordState === "paused";
+    if (recordState === "idle" || recordState === "starting") {
+      const starting = recordState === "starting";
       return (
-        <div className="yh-recorder-box yh-recorder-box-active">
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-            <span className={`yh-rec-dot ${isPaused ? "yh-rec-dot-paused" : ""}`} />
-            <span style={{ fontSize: 13.5, fontWeight: 600, color: isPaused ? "#D98A00" : "#047EBF" }}>
-              {isPaused ? "录音已暂停" : "正在录音，请大声清晰讲故事..."}
+        <div className="studio-start">
+          <button type="button" className="studio-mic" onClick={handleStartRecording}
+            disabled={uploading || starting} aria-label="开始录音">
+            <span className="studio-mic-art" aria-hidden="true">
+              <svg viewBox="0 0 280 52" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round">
+                <path d="M5 25v2m8-6v10m8-14v18m8-11v4m8-16v28m8-35v42m8-30v18m8-13v8m8-19v30m8-23v16m8-11v6" />
+                <path transform="translate(280) scale(-1 1)" d="M5 25v2m8-6v10m8-14v18m8-11v4m8-16v28m8-35v42m8-30v18m8-13v8m8-19v30m8-23v16m8-11v6" />
+              </svg>
+              <span className="studio-mic-face"><AudioOutlined /></span>
             </span>
-          </div>
-
-          <div className="yh-rec-timer">{formatDuration(recordSeconds)}</div>
-
-          {/* Live voice level equalizer */}
-          <div className="yh-rec-meter" aria-hidden="true">
-            {METER_WEIGHTS.map((w, idx) => {
-              const scale = isPaused ? 0.16 : Math.max(0.18, Math.min(1, 0.18 + micLevel * w * 1.15));
-              return (
-                <span
-                  key={idx}
-                  style={{
-                    transform: `scaleY(${scale.toFixed(2)})`,
-                    background: idx % 2 === 0 ? "#047EBF" : "#F8B532"
-                  }}
-                />
-              );
-            })}
-          </div>
-
-          <Space size={12} wrap style={{ justifyContent: "center", marginTop: 18 }}>
-            {isPaused ? (
-              <Button
-                size="large"
-                shape="round"
-                icon={<PlayCircleOutlined />}
-                onClick={handleResumeRecording}
-              >
-                继续录音
-              </Button>
-            ) : (
-              <Button
-                size="large"
-                shape="round"
-                icon={<PauseCircleOutlined />}
-                onClick={handlePauseRecording}
-              >
-                暂停
-              </Button>
-            )}
-            <Button
-              type="primary"
-              size="large"
-              shape="round"
-              icon={<StopOutlined />}
-              onClick={handleStopRecording}
-              style={{ background: "#F8B532", borderColor: "#E59B14", color: "#FFFFFF", fontWeight: 600 }}
-            >
-              完成录音
-            </Button>
-            <Button
-              size="large"
-              shape="round"
-              danger
-              icon={<RedoOutlined />}
-              onClick={handleCancelRecording}
-            >
-              重录
-            </Button>
-          </Space>
+            <strong>{starting ? "正在开启麦克风…" : "点击开始录音"}</strong>
+          </button>
+          <p>至少 30 个汉字，录音 5 秒至 10 分钟</p>
+          {recordError && <Alert type="error" showIcon message={recordError} />}
         </div>
       );
     }
 
-    // recordState === "recorded"
+    const isPaused = recordState === "paused";
     return (
-      <div className="yh-recorder-box yh-recorder-box-done">
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 8,
-            width: "100%",
-            marginBottom: 12
-          }}
-        >
-          <Space size={8}>
-            <SoundOutlined style={{ color: "#047EBF", fontSize: 18 }} />
-            <Text strong style={{ color: "var(--yh-ink)", fontSize: 15 }}>
-              故事录音已就绪（试听确认）
-            </Text>
-          </Space>
-          <Text type="secondary" style={{ fontSize: 12.5 }}>
-            时长 {formatDuration(recordedDuration)} ·{" "}
-            {recordedFile ? `${(recordedFile.size / 1024 / 1024).toFixed(2)} MB` : ""}
-          </Text>
+      <div className="studio-recording">
+        <div className="studio-record-status" data-paused={isPaused}>
+          {isPaused ? "录音已暂停" : "正在录音"}
         </div>
-
-        <audio
-          controls
-          src={recordedUrl}
-          style={{ width: "100%", height: 42, marginBottom: 12 }}
-          preload="metadata"
-        />
-
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 8 }}>
-          <Text type="secondary" ellipsis style={{ fontSize: 12 }}>
-            {recordedFile?.name}
-          </Text>
-          <Button
-            size="small"
-            shape="round"
-            icon={<RedoOutlined />}
-            onClick={clearRecordedAudio}
-            disabled={uploading}
-          >
-            重新录制
+        <div className="studio-timer">
+          <span>{formatDuration(recordSeconds)}</span>
+          <div className="studio-meter" ref={meterRef} aria-hidden="true">
+            {METER_WEIGHTS.map((weight, i) => <i key={i} style={{ "--weight": weight }} />)}
+          </div>
+        </div>
+        <div className="studio-controls">
+          <Button onClick={isPaused ? handleResumeRecording : handlePauseRecording}
+            icon={isPaused ? <PlayCircleOutlined /> : <PauseCircleOutlined />}>
+            {isPaused ? "继续录音" : "暂停"}
           </Button>
+          <Button type="primary" icon={<StopOutlined />} onClick={handleStopRecording}>完成录音</Button>
+          <Button danger icon={<RedoOutlined />} onClick={handleCancelRecording}>重录</Button>
         </div>
       </div>
     );
   };
+
+  const renderUploadPanel = () => selectedFile
+    ? renderPreview(selectedFile, selectedFileUrl, false)
+    : (
+      <Dragger
+        accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a"
+        maxCount={1}
+        beforeUpload={handleBeforeUpload}
+        showUploadList={false}
+        disabled={uploading}
+      >
+        <CloudUploadOutlined />
+        <strong>选择音频文件</strong>
+        <p>MP3、WAV、M4A · 最大 30 MB</p>
+      </Dragger>
+    );
 
   const renderStage = () => {
     if (loading) {
@@ -478,187 +416,67 @@ export default function StudentPage() {
 
     if (status === "not_submitted") {
       return (
-        <div className="yh-reveal">
-          <div style={{ textAlign: "center", marginBottom: 18 }}>
-            <span className="yh-seal">云美少年讲演台</span>
-            <Title level={3} className="yh-serif" style={{ margin: "10px 0 4px", color: "var(--yh-ink)" }}>
-              录制或上传你的故事音频
-            </Title>
-            <Text type="secondary">用真挚的声音讲好每一个云美故事</Text>
+        <>
+          <AudioTabs mode={mode} disabled={uploading || recordingBusy} onChange={next => {
+            if (mode === next) return;
+            previewRef.current?.pause();
+            setMode(next);
+          }} />
+          <div className="studio-title">
+            <label htmlFor="yh-work-title-input">作品名称 <span aria-hidden="true">*</span></label>
+            <button type="button" onClick={() => setShowRules(true)}>
+              <InfoCircleOutlined /> 提交须知
+            </button>
           </div>
-
-          <Alert
-            type="warning"
-            showIcon
-            style={{
-              marginBottom: 18,
-              background: "var(--yh-gold-soft)",
-              borderColor: "#89D2F2",
-              borderRadius: 10
-            }}
-            message="每位同学只能提交一次，请先试听完整录音。"
-            description="请完整讲述故事，至少要能识别出 30 个汉字和 5 秒有效语音。短暂试音、反复问好或循环播放不计分。"
+          <Input
+            id="yh-work-title-input"
+            ref={titleRef}
+            aria-required="true"
+            size="large"
+            maxLength={100}
+            showCount
+            allowClear
+            placeholder="例如《狐假虎威》"
+            value={workTitle}
+            onChange={e => setWorkTitle(e.target.value)}
+            disabled={uploading}
           />
 
-          <div style={{ marginBottom: 18 }}>
-            <label
-              htmlFor="yh-work-title-input"
-              style={{
-                display: "block",
-                marginBottom: 6,
-                fontSize: 14,
-                fontWeight: 600,
-                color: "var(--yh-ink)"
-              }}
-            >
-              <span style={{ color: "#ff4d4f", marginRight: 4 }}>*</span>
-              作品名称
-            </label>
-            <Input
-              id="yh-work-title-input"
-              size="large"
-              maxLength={100}
-              showCount
-              allowClear
-              placeholder="请输入你的故事作品名称，例如：《狐假虎威》"
-              value={workTitle}
-              onChange={(e) => setWorkTitle(e.target.value)}
-              disabled={uploading}
-            />
+          <section role="tabpanel" id="panel-record" aria-labelledby="tab-record" hidden={mode !== "record"}>
+            {mode === "record" && renderRecorderPanel()}
+          </section>
+          <section role="tabpanel" id="panel-upload" aria-labelledby="tab-upload" hidden={mode !== "upload"}>
+            {mode === "upload" && renderUploadPanel()}
+          </section>
+
+          <div className="studio-feedback" aria-live="polite">
+            {uploading ? <Progress percent={uploadPercent} status="active" /> : !trimmedTitle && (
+              <button type="button" id="studio-title-hint" onClick={() => titleRef.current?.focus()}>
+                <ExclamationCircleFilled />请先填写作品名称
+              </button>
+            )}
           </div>
-
-          <div style={{ display: "flex", justifyContent: "center", marginBottom: 18 }}>
-            <Segmented
-              size="large"
-              value={mode}
-              disabled={uploading || isActivelyRecording}
-              onChange={(val) => setMode(val)}
-              options={[
-                {
-                  label: (
-                    <Space size={6}>
-                      <AudioOutlined />
-                      <span>现场录音</span>
-                    </Space>
-                  ),
-                  value: "record"
-                },
-                {
-                  label: (
-                    <Space size={6}>
-                      <CloudUploadOutlined />
-                      <span>上传音频文件</span>
-                    </Space>
-                  ),
-                  value: "upload"
-                }
-              ]}
-            />
-          </div>
-
-          <div className="yh-audio-panels">
-            <section className={`yh-audio-panel ${mode === "record" ? "is-active" : ""}`}>
-              <h3>现场录音</h3>
-              <div {...(mode !== "record" ? { inert: "" } : {})} aria-disabled={mode !== "record"}>
-                {renderRecorderPanel()}
-              </div>
-              {mode !== "record" && <p className="yh-audio-mode-hint">点击上方“现场录音”启用</p>}
-            </section>
-            <section className={`yh-audio-panel ${mode === "upload" ? "is-active" : ""}`}>
-              <h3>上传音频文件</h3>
-              <div {...(mode !== "upload" ? { inert: "" } : {})} aria-disabled={mode !== "upload"}>
-              <div className="yh-dragger">
-                <Dragger
-                  accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4,audio/x-m4a"
-                  maxCount={1}
-                  beforeUpload={handleBeforeUpload}
-                  onRemove={clearSelectedFile}
-                  fileList={selectedFile ? [selectedFile] : []}
-                  disabled={uploading || mode !== "upload"}
-                >
-                  <div style={{ marginBottom: 10 }}>
-                    <CloudUploadOutlined style={{ fontSize: 38, color: "var(--yh-vermilion)" }} />
-                  </div>
-                  <p
-                    className="yh-serif"
-                    style={{ fontSize: 16, fontWeight: 600, color: "var(--yh-ink)", margin: "0 0 6px" }}
-                  >
-                    点击选择或将故事音频拖拽到这里
-                  </p>
-                  <p style={{ fontSize: 13, color: "var(--yh-text-secondary)", margin: 0 }}>
-                    支持 MP3、WAV、M4A 格式，单个文件不超过 30 MB
-                  </p>
-                </Dragger>
-              </div>
-
-              {selectedFile && (
-                <div
-                  style={{
-                    marginTop: 14,
-                    padding: "12px 14px",
-                    background: "#F3FAFE",
-                    borderRadius: 12,
-                    border: "1.5px solid #89D2F2",
-                    fontSize: 13
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginBottom: selectedFileUrl ? 10 : 0
-                    }}
-                  >
-                    <Space style={{ minWidth: 0, flex: 1 }}>
-                      <FileOutlined style={{ color: "var(--yh-vermilion)", flexShrink: 0 }} />
-                      <Text strong ellipsis style={{ maxWidth: "100%" }}>
-                        {selectedFile.name}
-                      </Text>
-                    </Space>
-                    <Text type="secondary" style={{ flexShrink: 0, marginLeft: 8 }}>
-                      {(selectedFile.size / 1024 / 1024).toFixed(2)} MB
-                    </Text>
-                  </div>
-                  {selectedFileUrl && (
-                    <audio ref={uploadAudioRef} controls src={selectedFileUrl} style={{ width: "100%", height: 40 }} preload="metadata" />
-                  )}
-                </div>
-              )}
-              </div>
-              {mode !== "upload" && <p className="yh-audio-mode-hint">点击上方“上传音频文件”启用</p>}
-            </section>
-          </div>
-
-          {uploading && (
-            <div style={{ marginTop: 14 }}>
-              <Progress percent={uploadPercent} strokeColor="#047EBF" status="active" />
-            </div>
-          )}
-
-          <div style={{ marginTop: 24, textAlign: "center" }}>
-            <Button
-              type="primary"
-              size="large"
-              className="yh-student-submit-btn"
-              onClick={handleUpload}
-              loading={uploading}
-              disabled={!activeFile || !workTitle.trim() || isActivelyRecording}
-              style={{
-                minWidth: 220,
-                height: 48,
-                fontSize: 16,
-                letterSpacing: "0.08em",
-                boxShadow:
-                  activeFile && workTitle.trim() && !isActivelyRecording
-                    ? "0 6px 18px rgba(4, 126, 191, 0.28)"
-                    : "none"
-              }}
-            >
-              确认提交故事音频
-            </Button>
-          </div>
-        </div>
+          <Button
+            type="primary"
+            block
+            size="large"
+            className="yh-student-submit-btn"
+            onClick={handleUpload}
+            loading={uploading}
+            aria-describedby={!trimmedTitle && !uploading ? "studio-title-hint" : undefined}
+            disabled={!activeFile || !trimmedTitle || recordingBusy}
+          >
+            确认提交故事音频
+          </Button>
+          <p className="studio-note">每人仅可提交一次，请先试听确认</p>
+          <Modal open={showRules} title="提交须知" centered width={380}
+            onCancel={() => setShowRules(false)}
+            footer={<Button type="primary" onClick={() => setShowRules(false)}>我知道了</Button>}>
+            <p>请完整讲述故事，至少要能识别出 30 个汉字和 5 秒有效语音。短暂试音、反复问好或循环播放不计分。</p>
+            <p>现场录音最长 10 分钟。也可以上传 MP3、WAV 或 M4A 文件，大小不超过 30 MB。</p>
+            <p>每位同学只能提交一次。请先试听，确认作品名称和音频无误后再提交。</p>
+          </Modal>
+        </>
       );
     }
 
@@ -785,71 +603,28 @@ export default function StudentPage() {
     );
   };
 
+  const editing = !loading && (!data?.status || data.status === "not_submitted");
   return (
-    <div className="yh-paper-bg" style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
-      {/* Refined top masthead */}
-      <header
-        className="yh-student-header"
-        style={{
-          background: "linear-gradient(90deg, #047EBF 0%, #269DD9 100%)",
-          color: "#FFFDF9",
-          padding: "14px 24px",
-          borderBottom: "2px solid var(--yh-gold)"
-        }}
-      >
-        <div
-          style={{
-            maxWidth: 760,
-            margin: "0 auto",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12
-          }}
-        >
-          <Space align="center" size={12}>
-            <YunhuiCrest size={36} light />
-            <div>
-              <div className="yh-serif" style={{ fontSize: 16, fontWeight: 700, letterSpacing: "0.06em" }}>
-                云会小学 · 云美故事
-              </div>
-              <div style={{ fontSize: 12, color: "rgba(255,253,249,0.85)" }}>
-                {user?.real_name}（{user?.username}）
-                {schoolLabel ? ` · ${schoolLabel}` : ""}
-                {classLabel ? ` · ${classLabel}` : ""}
-              </div>
-            </div>
-          </Space>
-          <Button
-            size="small"
-            ghost
-            icon={<LogoutOutlined />}
-            onClick={logout}
-            style={{ borderColor: "rgba(255,253,249,0.35)", color: "#FFFDF9" }}
-          >
-            退出
-          </Button>
+    <StoryLayout
+      className={`student-studio${editing ? " is-editing" : ""}`}
+      identity={
+        <div className="student-name">
+          <strong>{user?.real_name}<span>（{user?.username}）</span></strong>
+          <small>
+            {schoolLabel && <span title={schoolLabel}>{schoolLabel}</span>}
+            {classLabel}
+          </small>
         </div>
-      </header>
-
-      {/* Main centered stage */}
-      <main className="yh-student-main" style={{ flex: 1, padding: "36px 16px 48px" }}>
-        <div className="yh-card yh-student-card" style={{ maxWidth: 1000, margin: "0 auto", padding: "32px 28px" }}>
-          {renderStage()}
-        </div>
-      </main>
-
-      <footer
-        style={{
-          textAlign: "center",
-          padding: "14px 16px 22px",
-          fontSize: 12,
-          color: "var(--yh-text-secondary)",
-          letterSpacing: "0.06em"
-        }}
-      >
-        杭州市余杭区云会小学 · 求真 · 向善 · 至美
-      </footer>
-    </div>
+      }
+      actions={
+        <button type="button" className="student-exit" onClick={logout} disabled={recordingBusy || uploading}>
+          <LogoutOutlined />退出
+        </button>
+      }
+    >
+      <section className="student-sheet" aria-label={editing ? "故事音频提交" : "作品状态"}>
+        {renderStage()}
+      </section>
+    </StoryLayout>
   );
 }

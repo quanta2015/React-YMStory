@@ -1,4 +1,4 @@
-.story-login {
+.story-world {
   min-height: 100vh;
   min-height: 100svh;
   position: relative;
@@ -45,7 +45,7 @@
   letter-spacing: .2em;
 }
 
-.story-header button {
+.story-motion {
   margin-left: auto;
   width: 42px;
   height: 42px;
@@ -61,9 +61,9 @@
   cursor: pointer;
 }
 
-.story-header button:hover { background: white; }
-.story-header button:focus-visible { outline: 3px solid #00579f; }
-.story-header button svg { stroke: currentColor; stroke-width: 45; }
+.story-motion:hover { background: white; }
+.story-motion:focus-visible { outline: 3px solid #00579f; }
+.story-motion svg { stroke: currentColor; stroke-width: 45; }
 
 .story-sky {
   pointer-events: none;
@@ -311,7 +311,7 @@
 @keyframes drift { to { transform: translateX(3%); } }
 @keyframes sound { to { transform: scaleY(.48); } }
 
-.story-login[data-paused="true"] :is(.story-sky, .story-wave) * {
+.story-world[data-paused="true"] :is(.story-sky, .story-wave) * {
   animation-play-state: paused;
 }
 
@@ -332,13 +332,13 @@
 }
 
 @media (max-width: 800px), (max-width: 1024px) and (orientation: portrait) {
-  .story-login {
+  .story-world {
     padding: 73px 0 9svh;
     background-size: 100% 100%, auto 100%;
   }
   .story-layout { width: 100%; display: flex; flex-direction: column; gap: 19px; }
   .story-header { top: 16px; font-size: 15px; gap: 9px; left: 5%; right: 5%; }
-  .story-header img, .story-header button { width: 37px; height: 37px; }
+  .story-header img, .story-motion { width: 37px; height: 37px; }
   .story-hero h1 { width: min(57vw, 26svh); }
   .story-hero p { font-size: 14px; gap: 8px; margin: 5px 0 10px; }
   .story-wave { gap: 3px; transform: scale(.7); }
@@ -357,13 +357,13 @@
 }
 
 @media (max-width: 800px) and (max-height: 810px) {
-  .story-login { padding-block: 66px 46px; }
+  .story-world { padding-block: 66px 46px; }
   .story-stage { width: 32svh; }
   .story-layout { gap: 15px; }
 }
 
 @media (max-width: 800px) and (max-height: 730px) {
-  .story-login { padding-block: 64px 50px; }
+  .story-world { padding-block: 64px 50px; }
   .story-layout { gap: 13px; }
   .story-hero p { display: none; }
   .story-stage { width: 30svh; }
@@ -374,7 +374,7 @@
 
 
 @media (max-width: 800px) and (max-height: 630px) {
-  .story-login { padding-block: 60px 29px; }
+  .story-world { padding-block: 60px 29px; }
   .story-stage { width: 26svh; }
   .story-layout { gap: 10px; }
   .story-card { padding-block: 13px 18px; }
